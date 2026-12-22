@@ -2,7 +2,7 @@
 import preact from '../../play.pokemonshowdown.com/js/lib/preact';
 import $ from 'jquery';
 import { Net, toID, type ID } from '../../play.pokemonshowdown.com/src/utils.ts';
-import { PSRouter, PSReplays } from './replays.tsx';
+import { PSRouter, PSReplays, type ReplayFeatures } from './replays.tsx';
 import { Battle } from '../../play.pokemonshowdown.com/src/battle.ts';
 import { BattleLog } from '../../play.pokemonshowdown.com/src/battle-log.ts';
 import { BattleSound } from '../../play.pokemonshowdown.com/src/battle-sound.ts';
@@ -65,7 +65,11 @@ class BattleLogDiv extends preact.Component {
 	}
 }
 
-export class BattlePanel extends preact.Component<{ loc: string, user: PSReplays['user'] }> {
+export class BattlePanel extends preact.Component<{
+	loc: string,
+	user: PSReplays['user'],
+	features: ReplayFeatures,
+}> {
 	result: {
 		uploadtime: number,
 		id: string,
@@ -444,7 +448,7 @@ export class BattlePanel extends preact.Component<{ loc: string, user: PSReplays
 		});
 	};
 	renderManagement() {
-		if (!this.manageOpen) return null;
+		if (!this.manageOpen || !this.props.features.canEdit) return null;
 		if (!this.props.user?.isLeader) {
 			return <p class="section message-error">You do not have permission to manage this replay.</p>;
 		}
@@ -636,7 +640,7 @@ export class BattlePanel extends preact.Component<{ loc: string, user: PSReplays
 			</p>
 			{this.result ? <p>
 				<span style={{ float: 'right' }}>
-					{this.props.user?.isLeader && <button
+					{this.props.user?.isLeader && this.props.features.canEdit && <button
 						type="button" class={`button${this.manageOpen ? ' cur' : ''}`} onClick={this.toggleManage}
 					>
 						<i class="fa fa-wrench" aria-hidden></i> Manage

@@ -6,6 +6,12 @@ import { BattlePanel } from './replays-battle.tsx';
 import { SearchPanel } from './replays-index.tsx';
 declare const Config: any;
 
+export interface ReplayFeatures {
+	replayLite: boolean;
+	canSearch: boolean;
+	canEdit: boolean;
+}
+
 export const PSRouter = new class extends StickyPaneRouter {
 	override readonly gap = 10;
 	override hashRoutes = !!Net.defaultRoute;
@@ -35,6 +41,7 @@ export class PSReplays extends preact.Component {
 	subscription = PSRouter.subscribe(() => this.forceUpdate(PSRouter.applyScroll));
 	static darkMode: 'dark' | 'light' | 'auto' = 'auto';
 	user: { name: string, isLeader: boolean } | null = null;
+	features: ReplayFeatures = { replayLite: false, canSearch: true, canEdit: true };
 	static updateDarkMode() {
 		let dark = this.darkMode === 'dark' ? 'dark' : '';
 		if (this.darkMode === 'auto') {
@@ -54,14 +61,30 @@ export class PSReplays extends preact.Component {
 			this.user = name ? { name, isLeader: !!isLeader } : null;
 			this.forceUpdate();
 		});
+		Net(`/api/replays/features`).get().then(result => {
+			let data: Partial<ReplayFeatures>;
+			try {
+				if (result.startsWith(']')) result = result.slice(1);
+				data = JSON.parse(result);
+			} catch {
+				return;
+			}
+			if (!data || typeof data !== 'object') return;
+			this.features = {
+				replayLite: !!data.replayLite,
+				canSearch: data.canSearch !== false,
+				canEdit: data.canEdit !== false,
+			};
+			this.forceUpdate();
+		}).catch(() => {});
 	}
 	override componentWillUnmount() {
 		this.subscription.unsubscribe();
 	}
 	override render() {
 		return <StickyPanes router={PSRouter}>
-			{PSRouter.showingLeft() && <SearchPanel loc={PSRouter.leftLoc!} user={this.user} />}
-			{PSRouter.showingRight() && <BattlePanel loc={PSRouter.rightLoc!} user={this.user} />}
+			{PSRouter.showingLeft() && <SearchPanel loc={PSRouter.leftLoc!} user={this.user} features={this.features} />}
+			{PSRouter.showingRight() && <BattlePanel loc={PSRouter.rightLoc!} user={this.user} features={this.features} />}
 		</StickyPanes>;
 	}
 }

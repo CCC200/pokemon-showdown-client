@@ -1,6 +1,6 @@
 /** @jsx preact.h */
 import preact from '../../play.pokemonshowdown.com/js/lib/preact';
-import { type PSReplays, PSRouter } from "./replays.tsx";
+import { type PSReplays, type ReplayFeatures, PSRouter } from "./replays.tsx";
 import { Net, toID, type ID } from '../../play.pokemonshowdown.com/src/utils.ts';
 
 interface ReplayResult {
@@ -34,7 +34,11 @@ function ReplayLink(props: {
 	</a>;
 }
 
-export class SearchPanel extends preact.Component<{ loc: string, user: PSReplays['user'] }> {
+export class SearchPanel extends preact.Component<{
+	loc: string,
+	user: PSReplays['user'],
+	features: ReplayFeatures,
+}> {
 	results: ReplayResult[] | null = null;
 	resultError: string | null = null;
 	format = '';
@@ -44,9 +48,10 @@ export class SearchPanel extends preact.Component<{ loc: string, user: PSReplays
 	page = 1;
 	sort = 'date';
 	override componentDidMount() {
-		this.updateSearch(Net.decodeQuery(this.props.loc));
+		if (this.props.features.canSearch) this.updateSearch(Net.decodeQuery(this.props.loc));
 	}
 	override componentDidUpdate(previousProps: this['props']) {
+		if (!this.props.features.canSearch) return;
 		if (this.props.loc !== previousProps.loc) this.updateSearch(Net.decodeQuery(this.props.loc));
 	}
 	updateSearch(query: { [k: string]: string }) {
@@ -173,6 +178,14 @@ export class SearchPanel extends preact.Component<{ loc: string, user: PSReplays
 		return formatid;
 	}
 	override render() {
+		if (!this.props.features.canSearch) {
+			return <div class="left-pane">
+				<section class="section first-section">
+					<h1>Search replays</h1>
+					<p><em>Searching replays is not available with this replay backend.</em></p>
+				</section>
+			</div>;
+		}
 		const activelySearching = !!(this.format || this.user);
 		const hasNextPageLink = (this.results?.length || 0) > 50;
 		const results = hasNextPageLink ? this.results!.slice(0, 50) : this.results;

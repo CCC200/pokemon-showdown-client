@@ -43,6 +43,14 @@ export const config = {
 	},
 
 	/**
+	 * Replay-lite backend. If set, replays are read from this server instead of
+	 * the `replaysDB` table. `url` is the base URL of the replay-lite server,
+	 * e.g. 'http://127.0.0.1:5000'.
+	 * @type {{ url: string } | null | undefined}
+	 */
+	replayLite: null,
+
+	/**
 	 * For ladders
 	 * @type {DatabaseConfig | null | undefined}
 	 */

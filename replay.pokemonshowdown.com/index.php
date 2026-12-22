@@ -31,6 +31,7 @@ if (isset($_REQUEST['manage'])) {
 }
 
 $replay = null;
+$replayChecked = false;
 $id = $_REQUEST['name'] ?? '';
 $password = '';
 
@@ -57,20 +58,28 @@ if ($id) {
 			$replay['uploadtime'] = $replay['date'];
 			unset($replay['date']);
 		}
-	} else {
+		$replayChecked = true;
+	} else if (file_exists('../config/replay-lite.inc.php')) {
+		require_once 'replays-lite.lib.php';
+		$replay = replay_lite_get($fullid);
+		$replayChecked = true;
+	} else if (file_exists('../config/replay-config.inc.php')) {
 		require_once 'replays.lib.php';
 		if (!$Replays->db && !$forcecache) {
 			header('HTTP/1.1 503 Service Unavailable');
 			die();
 		}
 		$replay = $Replays->get($id, $forcecache);
+		$replayChecked = true;
 	}
-	if (!$replay) {
+	// If no server-side replay backend is configured, skip prefetching;
+	// the client-side viewer loads replays through /api/replays/get.json.
+	if ($replayChecked && !$replay) {
 		header('HTTP/1.1 404 Not Found');
 		include '404.html';
 		die();
 	}
-	if ($replay['password'] ?? null) {
+	if ($replay && ($replay['password'] ?? null)) {
 		if ($password !== $replay['password']) {
 			header('HTTP/1.1 404 Not Found');
 			include '404.html';

@@ -15,8 +15,6 @@ error_reporting(E_ALL);
 ini_set('display_errors', TRUE);
 ini_set('display_startup_errors', TRUE);
 
-require_once 'replays.lib.php';
-
 $replay = null;
 $id = $_REQUEST['name'] ?? '';
 $password = '';
@@ -44,13 +42,19 @@ if ($id) {
 			$replay['uploadtime'] = $replay['date'];
 			unset($replay['date']);
 		}
-	} else {
+	} else if (file_exists('../config/replay-lite.inc.php')) {
+		require_once 'replays-lite.lib.php';
+		$replay = replay_lite_get($fullid);
+	} else if (file_exists('../config/replay-config.inc.php')) {
 		require_once 'replays.lib.php';
 		if (!$Replays->db && !$forcecache) {
 			header('HTTP/1.1 503 Service Unavailable');
 			die();
 		}
 		$replay = $Replays->get($id, $forcecache);
+	} else {
+		header('HTTP/1.1 503 Service Unavailable');
+		die();
 	}
 }
 if (!$replay) {

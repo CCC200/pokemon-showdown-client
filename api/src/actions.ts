@@ -11,6 +11,7 @@ import { Config } from './config-loader.ts';
 import { Ladder, type LadderEntry } from './ladder.ts';
 import { OAuth } from './oauth.ts';
 import { Replays } from './replays.ts';
+import { ReplayLite } from './replay-lite.ts';
 import {
 	type ActionContext, type ActionRequest, type QueryHandler, Server, DISPATCH_PREFIX,
 } from './server.ts';
@@ -55,6 +56,20 @@ if (!process.env.NODE_TEST_CONTEXT) {
 	watchFile(COIL_PATH, () => {
 		coil = loadData(COIL_PATH);
 	});
+}
+
+async function checkReplayInputlogAccess(
+	context: ActionContext,
+	replay: { inputlog?: string | null, formatid?: string },
+	manageRequested: boolean
+) {
+	if (!replay.inputlog) return;
+	if (manageRequested) {
+		const user = await context.getUser();
+		if (!user?.isLeader()) throw new ActionError('Access denied: not logged in as an admin');
+	} else if (!Replays.isSafeInputlog(replay.formatid || '')) {
+		delete replay.inputlog;
+	}
 }
 
 const redundantFetch = async (targetUrl: string, data: RequestInit, attempts = 0): Promise<Response | null> => {
@@ -1016,6 +1031,7 @@ export const actions: { [k: string]: QueryHandler } = {
 	},
 	'replays/recent'() {
 		this.allowCORS();
+		if (ReplayLite.enabled) return [];
 		return Replays.recent();
 	},
 	async 'replays/check-login'() {
@@ -1029,6 +1045,7 @@ export const actions: { [k: string]: QueryHandler } = {
 	},
 	async 'replays/search'(params) {
 		this.allowCORS();
+		if (ReplayLite.enabled) return [];
 		if (params.sort && params.sort !== 'rating' && params.sort !== 'date') {
 			throw new ActionError('Sort must be "rating" or "date"');
 		}
@@ -1066,6 +1083,10 @@ export const actions: { [k: string]: QueryHandler } = {
 	},
 	async 'replays/search.json'(params) {
 		this.allowCORS();
+		if (ReplayLite.enabled) {
+			this.response.setHeader('Content-Type', 'application/json');
+			return '[]';
+		}
 		if (params.sort && params.sort !== 'rating' && params.sort !== 'date') {
 			throw new ActionError('Sort must be "rating" or "date"');
 		}
@@ -1110,6 +1131,7 @@ export const actions: { [k: string]: QueryHandler } = {
 	},
 	async 'replays/searchprivate'(params) {
 		this.verifyCrossDomainRequest();
+		if (ReplayLite.enabled) return [];
 
 		const user = await this.getUser();
 		if (!user) throw new ActionError(`Access denied: You must be logged in.`);
@@ -1145,6 +1167,9 @@ export const actions: { [k: string]: QueryHandler } = {
 		return Replays.search(search);
 	},
 	async 'replays/edit'(params) {
+		if (ReplayLite.enabled) {
+			throw new ActionError(`Editing replays is not available with the replay-lite backend.`);
+		}
 		const user = await this.getUser();
 		if (!user?.isLeader()) throw new ActionError(`Access denied.`);
 		const id = (params.id || '').toLowerCase();
@@ -1166,6 +1191,7 @@ export const actions: { [k: string]: QueryHandler } = {
 		return { password: editedReplay.password || undefined };
 	},
 	async 'replays/batch'(params) {
+		if (ReplayLite.enabled) return [];
 		if (!params.ids) {
 			throw new ActionError("Invalid batch replay request, must provide ids");
 		}
@@ -1173,8 +1199,28 @@ export const actions: { [k: string]: QueryHandler } = {
 		if (ids.length > 51) throw new ActionError(`Limit 51 IDs (you have ${ids.length}).`);
 		return Replays.getBatch(ids);
 	},
+	'replays/features'() {
+		this.allowCORS();
+		this.setHeader('Content-Type', 'application/json');
+		return JSON.stringify({
+			replayLite: ReplayLite.enabled,
+			canSearch: !ReplayLite.enabled,
+			canEdit: !ReplayLite.enabled,
+		});
+	},
 	async 'replays/get.json'(params) {
 		if (params.manage === undefined) this.allowCORS();
+		if (ReplayLite.enabled) {
+			const fullid = params.id || '';
+			const replay = fullid ? await ReplayLite.get(fullid) : null;
+			if (!replay || !ReplayLite.matchesFullid(replay, fullid)) {
+				this.response.statusCode = 404;
+				return '';
+			}
+			await checkReplayInputlogAccess(this, replay, params.manage !== undefined);
+			this.setHeader('Content-Type', 'application/json');
+			return JSON.stringify(replay);
+		}
 		const [id, password] = Replays.splitPasswordSuffix(params.id || '');
 		const replay = id ? await Replays.get(id, params.countview !== undefined) : undefined;
 		if (!replay || (replay.password && replay.password !== password)) {
@@ -1182,19 +1228,21 @@ export const actions: { [k: string]: QueryHandler } = {
 			return '';
 		}
 
-		if (replay.inputlog) {
-			if (params.manage !== undefined) {
-				const user = await this.getUser();
-				if (!user?.isLeader()) throw new ActionError('Access denied: not logged in as an admin');
-			} else if (!Replays.isSafeInputlog(replay.formatid!)) {
-				delete replay.inputlog;
-			}
-		}
+		await checkReplayInputlogAccess(this, replay, params.manage !== undefined);
 		this.setHeader('Content-Type', 'application/json');
 		return JSON.stringify(replay);
 	},
 	async 'replays/get.log'(params) {
 		this.allowCORS();
+		if (ReplayLite.enabled) {
+			const fullid = params.id || '';
+			const replay = fullid ? await ReplayLite.get(fullid) : null;
+			if (!replay || !ReplayLite.matchesFullid(replay, fullid)) {
+				this.response.statusCode = 404;
+				return '';
+			}
+			return replay.log;
+		}
 		const [id, password] = Replays.splitPasswordSuffix(params.id || '');
 		const replay = id ? await tables.replays.get(id, ['id', 'password', 'log']) : undefined;
 		if (!replay || (replay.password && replay.password !== password)) {
@@ -1206,6 +1254,31 @@ export const actions: { [k: string]: QueryHandler } = {
 	async 'replays/get.inputlog'(params) {
 		if (params.manage === undefined) this.allowCORS();
 		const fullid = params.id || '';
+		if (ReplayLite.enabled) {
+			const replay = fullid ? await ReplayLite.get(fullid) : null;
+			if (!replay || !ReplayLite.matchesFullid(replay, fullid)) {
+				this.response.statusCode = 404;
+				return '';
+			}
+			if (replay.inputlog) {
+				if (params.manage !== undefined) {
+					const user = await this.getUser();
+					if (!user?.isLeader()) throw new ActionError('Access denied: not logged in as an admin');
+				} else if (!Replays.isSafeInputlog(replay.formatid)) {
+					this.response.statusCode = 403;
+					return (
+						`[access denied: not a random battle]\n\n` +
+						`If you are an admin, you can get this using: ` +
+						`https://replay.pokemonshowdown.com/${fullid}.inputlog?manage`
+					);
+				}
+			}
+			if (!replay.inputlog) {
+				this.response.statusCode = 410;
+				return '[inputlog not found]';
+			}
+			return replay.inputlog;
+		}
 		const [id, password] = Replays.splitPasswordSuffix(fullid);
 		const replay = id ? await tables.replays.get(id, ['id', 'password', 'formatid', 'inputlog']) : undefined;
 		if (!replay || (replay.password && replay.password !== password)) {
