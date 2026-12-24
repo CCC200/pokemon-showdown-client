@@ -1224,6 +1224,61 @@ process.stdout.write("Building `data/teambuilder-tables.js`... ");
 	const overrideAbilityKeys = ['flags', 'isNonstandard', 'rating'];
 	const overrideItemKeys = ['fling', 'isNonstandard', 'naturalGift'];
 
+	// Mods can add entries and change more client-facing fields than past gens.
+	const modSpeciesKeys = [
+		'name', 'num', 'gen', 'exists', 'baseSpecies', 'forme', 'baseForme', 'cosmeticFormes', 'otherFormes',
+		'abilities', 'types', 'prevo', 'evos', 'evoType', 'evoMove', 'evoLevel', 'evoItem', 'evoCondition',
+		'nfe', 'eggGroups', 'gender', 'genderRatio', 'baseStats', 'weightkg', 'heightm', 'color', 'tags',
+		'canGigantamax', 'cannotDynamax', 'requiredTeraType', 'battleOnly', 'requiredItem', 'requiredItems',
+		'changesFrom', 'isNonstandard', 'unreleasedHidden', 'tier', 'doublesTier', 'natDexTier',
+		'isCosmeticForme', 'formeOrder',
+	];
+	const modMoveDiffKeys = [
+		'accuracy', 'basePower', 'basePowerCallback', 'category', 'critRatio', 'damage', 'flags',
+		'hasCrashDamage', 'heal', 'isMax', 'isNonstandard', 'isZ', 'maxMove', 'multihit', 'noPPBoosts',
+		'ohko', 'pp', 'priority', 'recoil', 'secondaries', 'status', 'target', 'type', 'zMove',
+		'realMove', 'contestType',
+	];
+	const modMoveFullKeys = [
+		...modMoveDiffKeys, 'name', 'num', 'gen', 'exists', 'desc', 'shortDesc',
+	];
+	const modAbilityDiffKeys = ['flags', 'isNonstandard', 'rating'];
+	const modAbilityFullKeys = [
+		...modAbilityDiffKeys, 'name', 'num', 'gen', 'exists', 'desc', 'shortDesc',
+	];
+	const modItemDiffKeys = ['fling', 'isNonstandard', 'naturalGift', 'itemUser', 'spritenum'];
+	const modItemFullKeys = [
+		...modItemDiffKeys, 'name', 'num', 'gen', 'exists', 'desc', 'shortDesc', 'megaStone',
+		'zMove', 'zMoveType', 'zMoveFrom', 'zMoveUser', 'onPlate', 'onMemory', 'onDrive',
+		'isPokeball', 'isBerry', 'isGem', 'isPrimalOrb',
+	];
+
+	const pickEntryData = (entry, keys) => {
+		const data = {};
+		for (const key of keys) {
+			if (entry[key] !== undefined) data[key] = entry[key];
+		}
+		return data;
+	};
+	const fullEntryData = (entry, keys) => {
+		const data = pickEntryData(entry, keys);
+		data.__full = true;
+		return data;
+	};
+	const addEntryOverride = (overrideData, id, modEntry, parentEntry, diffKeys, fullKeys, skipKey = null) => {
+		if (!parentEntry.exists) {
+			overrideData[id] = fullEntryData(modEntry, fullKeys);
+			return;
+		}
+		for (const key of diffKeys) {
+			if (key === skipKey) continue;
+			if (JSON.stringify(modEntry[key]) !== JSON.stringify(parentEntry[key])) {
+				if (!overrideData[id]) overrideData[id] = {};
+				overrideData[id][key] = modEntry[key];
+			}
+		}
+	};
+
 	//
 	// Past gen table
 	//
@@ -1315,32 +1370,32 @@ process.stdout.write("Building `data/teambuilder-tables.js`... ");
 		const modDex = Dex.mod(mod);
 		const modData = modDex.data;
 		const parentDex = Dex.forGen(modDex.gen);
+		BattleTeambuilderTable[mod] ||= {};
+		BattleTeambuilderTable[mod].gen = modDex.gen;
 
 		const overrideSpeciesData = {};
 		BattleTeambuilderTable[mod].overrideSpeciesData = overrideSpeciesData;
+		const hasOverrideTier = !!BattleTeambuilderTable[mod].overrideTier;
+		const overrideTier = BattleTeambuilderTable[mod].overrideTier || {};
 		for (const id in modData.Pokedex) {
 			const modEntry = modDex.species.get(id);
 			const parentEntry = parentDex.species.get(id);
-			for (const key of overrideSpeciesKeys) {
-				if (JSON.stringify(modEntry[key]) !== JSON.stringify(parentEntry[key])) {
-					if (!overrideSpeciesData[id]) overrideSpeciesData[id] = {};
-					overrideSpeciesData[id][key] = modEntry[key];
-				}
+			addEntryOverride(overrideSpeciesData, id, modEntry, parentEntry, modSpeciesKeys, modSpeciesKeys);
+			if (!hasOverrideTier && modEntry.exists && (!parentEntry.exists || modEntry.tier !== parentEntry.tier)) {
+				overrideTier[id] = modEntry.tier;
 			}
 		}
+		if (!hasOverrideTier) BattleTeambuilderTable[mod].overrideTier = overrideTier;
 
 		const overrideMoveData = {};
 		BattleTeambuilderTable[mod].overrideMoveData = overrideMoveData;
 		for (const id in modData.Moves) {
 			const modEntry = modDex.moves.get(id);
 			const parentEntry = parentDex.moves.get(id);
-			for (const key of overrideMoveKeys) {
-				if (key === 'category' && modDex.gen <= 3) continue;
-				if (JSON.stringify(modEntry[key]) !== JSON.stringify(parentEntry[key])) {
-					if (!overrideMoveData[id]) overrideMoveData[id] = {};
-					overrideMoveData[id][key] = modEntry[key];
-				}
-			}
+			addEntryOverride(
+				overrideMoveData, id, modEntry, parentEntry,
+				modMoveDiffKeys, modMoveFullKeys, modDex.gen <= 3 ? 'category' : null
+			);
 		}
 
 		const overrideAbilityData = {};
@@ -1348,12 +1403,7 @@ process.stdout.write("Building `data/teambuilder-tables.js`... ");
 		for (const id in modData.Abilities) {
 			const modEntry = modDex.abilities.get(id);
 			const parentEntry = parentDex.abilities.get(id);
-			for (const key of overrideAbilityKeys) {
-				if (JSON.stringify(modEntry[key]) !== JSON.stringify(parentEntry[key])) {
-					if (!overrideAbilityData[id]) overrideAbilityData[id] = {};
-					overrideAbilityData[id][key] = modEntry[key];
-				}
-			}
+			addEntryOverride(overrideAbilityData, id, modEntry, parentEntry, modAbilityDiffKeys, modAbilityFullKeys);
 		}
 
 		const overrideItemData = {};
@@ -1361,13 +1411,35 @@ process.stdout.write("Building `data/teambuilder-tables.js`... ");
 		for (const id in modData.Items) {
 			const modEntry = modDex.items.get(id);
 			const parentEntry = parentDex.items.get(id);
-			for (const key of overrideItemKeys) {
-				if (JSON.stringify(modEntry[key]) !== JSON.stringify(parentEntry[key])) {
-					if (!overrideItemData[id]) overrideItemData[id] = {};
-					overrideItemData[id][key] = modEntry[key];
+			addEntryOverride(overrideItemData, id, modEntry, parentEntry, modItemDiffKeys, modItemFullKeys);
+		}
+
+		if (!BattleTeambuilderTable[mod].learnsets) {
+			const modLearnsets = {};
+			for (const id in modData.Learnsets) {
+				const learnset = modData.Learnsets[id]?.learnset;
+				if (!learnset) continue;
+				modLearnsets[id] = {};
+				for (const moveid in learnset) {
+					const sources = learnset[moveid];
+					if (!Array.isArray(sources)) continue;
+					const gens = sources.map(x => Number(x[0])).filter(gen => gen >= 1 && gen <= 9);
+					if (!gens.length) continue;
+					const minGen = Math.min(...gens);
+					let legalGens = '0123456789'.slice(minGen);
+					if (gens.includes(6)) legalGens += 'p';
+					if (gens.includes(7) && sources.some(x => x[0] === '7' && x !== '7V')) legalGens += 'q';
+					if (gens.includes(8) && sources.some(x => x[0] === '8' && x !== '8V')) legalGens += 'g';
+					if (gens.includes(9) && sources.some(x => x[0] === '9' && x !== '9V')) legalGens += 'a';
+					if (sources.includes('9E')) legalGens += 'e';
+					modLearnsets[id][moveid] = legalGens;
 				}
 			}
+			BattleTeambuilderTable[mod].learnsets = modLearnsets;
 		}
+		if (!BattleTeambuilderTable[mod].tiers) BattleTeambuilderTable[mod].tiers = [];
+		if (!BattleTeambuilderTable[mod].items) BattleTeambuilderTable[mod].items = [];
+		if (!BattleTeambuilderTable[mod].formatSlices) BattleTeambuilderTable[mod].formatSlices = {};
 	}
 
 	buf += `exports.BattleTeambuilderTable = JSON.parse('${JSON.stringify(BattleTeambuilderTable).replace(/['\\]/g, "\\$&")}');\n\n`;
@@ -1474,7 +1546,14 @@ process.stdout.write("Building `data/moves,items,abilities,typechart,learnsets.j
  *********************************************************/
 
 {
-	const Formats = requireNoCache('../caches/pokemon-showdown/dist/config/formats.js').Formats;
+	let formatsFile = 'formats';
+	try {
+		requireNoCache('../caches/pokemon-showdown/dist/config/formats-mod.js');
+		formatsFile = 'formats-mod';
+	} catch (error) {
+		if (error.code !== 'MODULE_NOT_FOUND' && error.code !== 'ENOENT') throw error;
+	}
+	const Formats = requireNoCache(`../caches/pokemon-showdown/dist/config/${formatsFile}.js`).Formats;
 	const buf = 'exports.Formats = ' + es3stringify(Formats) + ';';
 	fs.writeFileSync('play.pokemonshowdown.com/data/formats.js', buf);
 }

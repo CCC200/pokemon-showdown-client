@@ -1167,6 +1167,16 @@ export const Dex = new class implements ModdedDex {
 	}
 };
 
+function applyModDataOverride(data: any, override: any): any {
+	if (!override) return data;
+	if (override.__full) {
+		const fullData = { ...override };
+		delete fullData.__full;
+		return fullData;
+	}
+	return Object.assign(data, override);
+}
+
 export class ModdedDex {
 	readonly gen: number;
 	readonly modid: ID;
@@ -1180,9 +1190,10 @@ export class ModdedDex {
 	pokeballs: string[] | null = null;
 	constructor(modid: ID) {
 		this.modid = modid;
-		let gen = parseInt(modid.charAt(3), 10);
+		const table = typeof window !== 'undefined' ? window.BattleTeambuilderTable?.[modid] : null;
+		let gen = table?.gen ?? parseInt(modid.charAt(3), 10);
 		if (this.modid === 'champions') gen = 9;
-		if ((modid !== 'champions' && !modid.startsWith('gen')) || !gen) throw new Error("Unsupported modid");
+		if (!gen) throw new Error("Unsupported modid");
 		this.gen = gen;
 	}
 	text: ClientDexText = {
@@ -1203,7 +1214,7 @@ export class ModdedDex {
 			}
 			if (this.cache.Moves.hasOwnProperty(id)) return this.cache.Moves[id];
 
-			let data = { ...Dex.moves.get(name) };
+			let data: any = { ...Dex.moves.get(name) };
 
 			for (let i = Dex.gen - 1; i >= this.gen; i--) {
 				const table = window.BattleTeambuilderTable[`gen${i}`];
@@ -1213,9 +1224,7 @@ export class ModdedDex {
 			}
 			if (this.modid !== `gen${this.gen}`) {
 				const table = window.BattleTeambuilderTable[this.modid];
-				if (id in table.overrideMoveData) {
-					Object.assign(data, table.overrideMoveData[id]);
-				}
+				data = applyModDataOverride(data, table?.overrideMoveData?.[id]);
 			}
 			if (this.gen <= 3 && data.category !== 'Status') {
 				data.category = Dex.getGen3Category(data.type);
@@ -1236,7 +1245,7 @@ export class ModdedDex {
 			}
 			if (this.cache.Items.hasOwnProperty(id)) return this.cache.Items[id];
 
-			let data = { ...Dex.items.get(name) };
+			let data: any = { ...Dex.items.get(name) };
 
 			for (let i = Dex.gen - 1; i >= this.gen; i--) {
 				const table = window.BattleTeambuilderTable[`gen${i}`];
@@ -1246,9 +1255,7 @@ export class ModdedDex {
 			}
 			if (this.modid !== `gen${this.gen}`) {
 				const table = window.BattleTeambuilderTable[this.modid];
-				if (id in table.overrideItemData) {
-					Object.assign(data, table.overrideItemData[id]);
-				}
+				data = applyModDataOverride(data, table?.overrideItemData?.[id]);
 			}
 
 			const item = new Item(id, name, data);
@@ -1266,7 +1273,7 @@ export class ModdedDex {
 			}
 			if (this.cache.Abilities.hasOwnProperty(id)) return this.cache.Abilities[id];
 
-			let data = { ...Dex.abilities.get(name) };
+			let data: any = { ...Dex.abilities.get(name) };
 
 			for (let i = Dex.gen - 1; i >= this.gen; i--) {
 				const table = window.BattleTeambuilderTable[`gen${i}`];
@@ -1276,9 +1283,7 @@ export class ModdedDex {
 			}
 			if (this.modid !== `gen${this.gen}`) {
 				const table = window.BattleTeambuilderTable[this.modid];
-				if (id in table.overrideAbilityData) {
-					Object.assign(data, table.overrideAbilityData[id]);
-				}
+				data = applyModDataOverride(data, table?.overrideAbilityData?.[id]);
 			}
 
 			const ability = new Ability(id, name, data);
@@ -1295,11 +1300,14 @@ export class ModdedDex {
 				name = BattleAliases[id];
 				id = toID(name);
 			}
-			const baseSpecies = Dex.species.get(originalId || name);
-			id = baseSpecies.id;
+			const modTable = this.modid !== `gen${this.gen}` ? window.BattleTeambuilderTable?.[this.modid] : null;
+			const modSpeciesData = modTable?.overrideSpeciesData;
+			const overrideKey = modSpeciesData && (id in modSpeciesData ? id : originalId in modSpeciesData ? originalId : null);
+			const baseSpecies = Dex.species.get(overrideKey || originalId || name);
+			id = overrideKey || baseSpecies.id;
 			if (this.cache.Species.hasOwnProperty(id)) return this.cache.Species[id];
 
-			let data = { ...baseSpecies };
+			let data: any = { ...baseSpecies };
 
 			for (let i = Dex.gen - 1; i >= this.gen; i--) {
 				const table = window.BattleTeambuilderTable[`gen${i}`];
@@ -1307,18 +1315,15 @@ export class ModdedDex {
 					Object.assign(data, table.overrideSpeciesData[id]);
 				}
 			}
-			if (this.modid !== `gen${this.gen}`) {
-				const table = window.BattleTeambuilderTable[this.modid];
-				if (id in table.overrideSpeciesData) {
-					Object.assign(data, table.overrideSpeciesData[id]);
-				}
+			if (modTable) {
+				data = applyModDataOverride(data, modSpeciesData?.[id]);
 			}
 			if (this.gen < 3 || this.modid === 'gen7letsgo') {
 				data.abilities = { 0: "No Ability" };
 			}
 
-			const table = window.BattleTeambuilderTable[this.modid];
-			if (id in table.overrideTier) data.tier = table.overrideTier[id];
+			const table = window.BattleTeambuilderTable?.[this.modid];
+			if (table?.overrideTier && id in table.overrideTier) data.tier = table.overrideTier[id];
 			if (!data.tier && id.endsWith('totem')) {
 				data.tier = this.species.get(id.slice(0, -5)).tier;
 			}
@@ -1326,7 +1331,7 @@ export class ModdedDex {
 				data.tier = this.species.get(data.baseSpecies).tier;
 			}
 			if (data.gen > this.gen) data.tier = 'Illegal';
-			data.nfe = data.id === 'dipplin' || !!data.evos?.some(evo => {
+			data.nfe = data.id === 'dipplin' || !!data.evos?.some((evo: string) => {
 				const evoSpecies = this.species.get(evo);
 				return !evoSpecies.isNonstandard || evoSpecies.isNonstandard === data.isNonstandard ||
 					// Pokemon with Hisui evolutions

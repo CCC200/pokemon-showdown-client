@@ -3535,6 +3535,9 @@ export class Battle {
 				this.messageFadeTime = 40;
 				this.isBlitz = true;
 			}
+			if (this.format.mod && this.format.mod !== `gen${this.format.gen}`) {
+				this.dex = Dex.mod(this.format.mod);
+			}
 			if (this.format.isLetsGo) {
 				this.dex = Dex.mod('gen7letsgo' as ID);
 			}
@@ -3845,7 +3848,8 @@ export class Battle {
 		}
 		case 'gen': {
 			this.gen = parseInt(args[1], 10);
-			this.dex = Dex.forGen(this.gen);
+			const mod = this.format.mod !== `gen${this.format.gen}` ? this.format.mod : null;
+			this.dex = mod ? Dex.mod(mod) : Dex.forGen(this.gen);
 			this.scene.updateGen();
 			this.log(args);
 			break;
