@@ -1029,9 +1029,12 @@ export const actions: { [k: string]: QueryHandler } = {
 			count,
 		};
 	},
-	'replays/recent'() {
+	async 'replays/recent'(params) {
 		this.allowCORS();
-		if (ReplayLite.enabled) return [];
+		if (ReplayLite.enabled) {
+			const before = Number(params.before) || undefined;
+			return ReplayLite.recent(before ? { before } : undefined);
+		}
 		return Replays.recent();
 	},
 	async 'replays/check-login'() {
@@ -1045,7 +1048,6 @@ export const actions: { [k: string]: QueryHandler } = {
 	},
 	async 'replays/search'(params) {
 		this.allowCORS();
-		if (ReplayLite.enabled) return [];
 		if (params.sort && params.sort !== 'rating' && params.sort !== 'date') {
 			throw new ActionError('Sort must be "rating" or "date"');
 		}
@@ -1066,9 +1068,10 @@ export const actions: { [k: string]: QueryHandler } = {
 		}
 
 		if (params.contains) {
-			if (Object.keys(params).length > 1) {
+			if (Object.keys(params).length > 2) {
 				throw new ActionError(`Contains can't be combined with other things.`);
 			}
+			if (ReplayLite.enabled) return ReplayLite.fullSearch(params.contains);
 			return Replays.fullSearch(params.contains);
 		}
 
@@ -1079,14 +1082,19 @@ export const actions: { [k: string]: QueryHandler } = {
 			before,
 			byRating: params.sort === 'rating',
 		};
+		if (ReplayLite.enabled) {
+			return ReplayLite.search({
+				usernames: search.usernames,
+				format: search.format,
+				page: search.page,
+				before: search.before,
+				byRating: search.byRating,
+			});
+		}
 		return Replays.search(search);
 	},
 	async 'replays/search.json'(params) {
 		this.allowCORS();
-		if (ReplayLite.enabled) {
-			this.response.setHeader('Content-Type', 'application/json');
-			return '[]';
-		}
 		if (params.sort && params.sort !== 'rating' && params.sort !== 'date') {
 			throw new ActionError('Sort must be "rating" or "date"');
 		}
@@ -1112,7 +1120,10 @@ export const actions: { [k: string]: QueryHandler } = {
 			}
 			this.response.setHeader('Content-Type', 'application/json');
 			try {
-				return JSON.stringify(await Replays.fullSearch(params.contains));
+				const results = ReplayLite.enabled ?
+					await ReplayLite.fullSearch(params.contains) :
+					await Replays.fullSearch(params.contains);
+				return JSON.stringify(results);
 			} catch {
 				throw new ActionError(`Could not search (timeout?)`);
 			}
@@ -1125,13 +1136,20 @@ export const actions: { [k: string]: QueryHandler } = {
 			before,
 			byRating: params.sort === 'rating',
 		};
-		const results = await Replays.search(search);
+		const results = ReplayLite.enabled ?
+			await ReplayLite.search({
+				usernames: search.usernames,
+				format: search.format,
+				page: search.page,
+				before: search.before,
+				byRating: search.byRating,
+			}) :
+			await Replays.search(search);
 		this.response.setHeader('Content-Type', 'application/json');
 		return JSON.stringify(results);
 	},
 	async 'replays/searchprivate'(params) {
 		this.verifyCrossDomainRequest();
-		if (ReplayLite.enabled) return [];
 
 		const user = await this.getUser();
 		if (!user) throw new ActionError(`Access denied: You must be logged in.`);
@@ -1164,39 +1182,51 @@ export const actions: { [k: string]: QueryHandler } = {
 			byRating: params.sort === 'rating',
 			isPrivate: true,
 		};
+		if (ReplayLite.enabled) {
+			return ReplayLite.search({
+				usernames: search.usernames,
+				format: search.format,
+				page: search.page,
+				byRating: search.byRating,
+				isPrivate: true,
+			});
+		}
 		return Replays.search(search);
 	},
 	async 'replays/edit'(params) {
-		if (ReplayLite.enabled) {
-			throw new ActionError(`Editing replays is not available with the replay-lite backend.`);
-		}
 		const user = await this.getUser();
 		if (!user?.isLeader()) throw new ActionError(`Access denied.`);
 		const id = (params.id || '').toLowerCase();
 		if (id && !/^[a-z0-9-]+$/.test(id)) throw new ActionError(`Invalid replay ID.`);
 		if (!id) throw new ActionError(`No replay ID was provided.`);
-		const replay = await Replays.get(id);
-		if (!replay) throw new ActionError(`Replay ${id} not found.`);
-		switch (Number(params.private)) {
+		const privateValue = Number(params.private);
+		switch (privateValue) {
 		case 3:
 		case 2:
 		case 1:
 		case 0:
-			replay.private = Number(params.private) as 0;
 			break;
 		default:
 			throw new ActionError(`Invalid private value: ${params.private!}`);
 		}
+		if (ReplayLite.enabled) {
+			const editedReplay = await ReplayLite.edit(id, privateValue);
+			if (!editedReplay) throw new ActionError(`Replay ${id} not found.`);
+			return { password: editedReplay.password || undefined };
+		}
+		const replay = await Replays.get(id);
+		if (!replay) throw new ActionError(`Replay ${id} not found.`);
+		replay.private = privateValue as 0;
 		const editedReplay = await Replays.edit(replay);
 		return { password: editedReplay.password || undefined };
 	},
 	async 'replays/batch'(params) {
-		if (ReplayLite.enabled) return [];
 		if (!params.ids) {
 			throw new ActionError("Invalid batch replay request, must provide ids");
 		}
 		const ids = params.ids.split(',');
 		if (ids.length > 51) throw new ActionError(`Limit 51 IDs (you have ${ids.length}).`);
+		if (ReplayLite.enabled) return ReplayLite.batch(ids);
 		return Replays.getBatch(ids);
 	},
 	'replays/features'() {
@@ -1204,8 +1234,8 @@ export const actions: { [k: string]: QueryHandler } = {
 		this.setHeader('Content-Type', 'application/json');
 		return JSON.stringify({
 			replayLite: ReplayLite.enabled,
-			canSearch: !ReplayLite.enabled,
-			canEdit: !ReplayLite.enabled,
+			canSearch: true,
+			canEdit: true,
 		});
 	},
 	async 'replays/get.json'(params) {
@@ -1217,6 +1247,7 @@ export const actions: { [k: string]: QueryHandler } = {
 				this.response.statusCode = 404;
 				return '';
 			}
+			if (params.countview !== undefined) await ReplayLite.incrementView(fullid);
 			await checkReplayInputlogAccess(this, replay, params.manage !== undefined);
 			this.setHeader('Content-Type', 'application/json');
 			return JSON.stringify(replay);

@@ -3,9 +3,8 @@
 /**
  * Replay-lite support for the legacy PHP replay viewer pages.
  *
- * Configure the replay-lite server in `config/replay-lite.inc.php`:
- *     <?php
- *     $config_replay_lite = ['url' => 'http://127.0.0.1:5000'];
+ * Configure `url` and `secret` in `config/replay-lite.inc.php`;
+ * `secret` must match replay-lite's `secret.txt`.
  *
  * @license MIT
  */
@@ -19,19 +18,23 @@ function replay_lite_config() {
 	return $config_replay_lite;
 }
 
-function replay_lite_fetch($url) {
+function replay_lite_fetch($url, $secret = '') {
+	$headers = $secret !== '' ? ['X-Replay-Lite-Secret: ' . $secret] : [];
 	if (function_exists('curl_init')) {
 		$ch = curl_init($url);
 		curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
 		curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 5);
 		curl_setopt($ch, CURLOPT_TIMEOUT, 10);
+		if ($headers) curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
 		$body = curl_exec($ch);
 		$status = curl_getinfo($ch, CURLINFO_HTTP_CODE);
 		curl_close($ch);
 		if ($status !== 200) return null;
 		return $body;
 	}
-	$body = @file_get_contents($url);
+	$options = ['http' => ['timeout' => 10]];
+	if ($headers) $options['http']['header'] = implode("\r\n", $headers) . "\r\n";
+	$body = @file_get_contents($url, false, stream_context_create($options));
 	return $body === false ? null : $body;
 }
 
@@ -50,15 +53,14 @@ function replay_lite_is_safe_inputlog($formatid) {
 /**
  * Fetches a replay from the configured replay-lite server.
  *
- * `$fullid` must include the `-{password}pw` suffix (if any), because
- * replay-lite keys replays by their full replay ID.
+ * `$fullid` must include the `-{password}pw` suffix (if any).
  */
 function replay_lite_get($fullid) {
 	$config = replay_lite_config();
 	if (!$config) return null;
 
 	$url = rtrim($config['url'], '/') . '/view/' . rawurlencode($fullid);
-	$body = replay_lite_fetch($url);
+	$body = replay_lite_fetch($url, $config['secret'] ?? '');
 	if ($body === null) return null;
 	$decoded = json_decode($body, true);
 	$replay = $decoded['data'] ?? null;
@@ -86,6 +88,9 @@ function replay_lite_get($fullid) {
 	}
 	if (!isset($replay['private'])) {
 		$replay['private'] = 0;
+	}
+	if ((int) $replay['private'] === 1 && empty($replay['password'])) {
+		$replay['private'] = 2;
 	}
 	$replay['safe_inputlog'] = replay_lite_is_safe_inputlog($replay['formatid']);
 	return $replay;
