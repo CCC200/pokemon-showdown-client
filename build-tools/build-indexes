@@ -1370,6 +1370,7 @@ process.stdout.write("Building `data/teambuilder-tables.js`... ");
 		const modDex = Dex.mod(mod);
 		const modData = modDex.data;
 		const parentDex = Dex.forGen(modDex.gen);
+		const isNewTable = !BattleTeambuilderTable[mod];
 		BattleTeambuilderTable[mod] ||= {};
 		BattleTeambuilderTable[mod].gen = modDex.gen;
 
@@ -1437,8 +1438,57 @@ process.stdout.write("Building `data/teambuilder-tables.js`... ");
 			}
 			BattleTeambuilderTable[mod].learnsets = modLearnsets;
 		}
-		if (!BattleTeambuilderTable[mod].tiers) BattleTeambuilderTable[mod].tiers = [];
-		if (!BattleTeambuilderTable[mod].items) BattleTeambuilderTable[mod].items = [];
+
+		if (isNewTable && !BattleTeambuilderTable[mod].tiers?.length) {
+			const modTierTable = {};
+			const modSpeciesIds = new Set([...Object.keys(Dex.data.Pokedex), ...Object.keys(modData.Pokedex)]);
+			for (const id of [...modSpeciesIds].sort()) {
+				const species = modDex.species.get(id);
+				if (!species.exists) continue;
+				if (species.forme) {
+					if ([
+						'Aegislash', 'Castform', 'Cherrim', 'Cramorant', 'Eiscue', 'Meloetta', 'Mimikyu', 'Minior', 'Morpeko', 'Ramnarok', 'Wishiwashi',
+					].includes(species.baseSpecies) || species.forme.includes('Totem') || species.forme.includes('Zen') ||
+						(species.baseSpecies === 'Ogerpon' && species.forme.includes('Tera')) || species.isCosmeticForme) {
+						continue;
+					}
+				}
+				const tier = species.tier || 'Illegal';
+				if (!modTierTable[tier]) modTierTable[tier] = [];
+				modTierTable[tier].push(species.id);
+			}
+			const modTiers = [];
+			const modFormatSlices = {};
+			const modTierOrder = [
+				'CAP', 'CAP NFE', 'CAP LC', 'AG', '(AG)', 'Uber', 'OU', '(OU)', 'UUBL', 'UU', 'RUBL', 'RU',
+				'NUBL', 'NU', 'PUBL', 'PU', 'ZUBL', 'ZU', 'New', 'NFE', 'LC', 'Unreleased', 'Illegal',
+			];
+			for (const tier of modTierOrder) {
+				if ([
+					'OU', 'UUBL', 'AG', 'Uber', 'UU', 'RU', 'NU', 'PU', 'ZU', 'NFE', 'LC', 'New',
+				].includes(tier)) {
+					modFormatSlices[tier] = modTiers.length;
+				}
+				if (!modTierTable[tier]) continue;
+				modTiers.push(['header', tier.charAt(0) === '(' ? tier.slice(1, -1) + ' by technicality' : tier]);
+				modTiers.push(...modTierTable[tier]);
+			}
+			BattleTeambuilderTable[mod].tiers = modTiers;
+			BattleTeambuilderTable[mod].formatSlices = modFormatSlices;
+		}
+
+		if (isNewTable && !BattleTeambuilderTable[mod].items?.length) {
+			const modItemIds = new Set([...Object.keys(Dex.data.Items), ...Object.keys(modData.Items)]);
+			const modItems = [];
+			const seenItems = new Set();
+			for (const id of [...modItemIds].sort()) {
+				const item = modDex.items.get(id);
+				if (!item.exists || seenItems.has(item.id)) continue;
+				seenItems.add(item.id);
+				modItems.push(item.id);
+			}
+			BattleTeambuilderTable[mod].items = [['header', 'Items'], ...modItems];
+		}
 		if (!BattleTeambuilderTable[mod].formatSlices) BattleTeambuilderTable[mod].formatSlices = {};
 	}
 

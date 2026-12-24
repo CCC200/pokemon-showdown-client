@@ -29,6 +29,178 @@ declare const BattleSearchIndex: [ID, SearchType, number?, number?][];
 declare const BattleSearchIndexOffset: any;
 declare const BattleTeambuilderTable: any;
 
+interface ModSearchIndex {
+	index: [ID, SearchType, number?, number?][];
+	offset: any;
+}
+
+const modSearchIndexCache = new Map<string, ModSearchIndex>();
+
+function getSearchIndexOffset(id: ID, type: SearchType, dex: ModdedDex) {
+	let name = '';
+	switch (type) {
+	case 'pokemon': name = dex.species.get(id).name; break;
+	case 'move': name = dex.moves.get(id).name; break;
+	case 'item': name = dex.items.get(id).name; break;
+	case 'ability': name = dex.abilities.get(id).name; break;
+	}
+	let res = '';
+	let nonAlnum = 0;
+	for (let i = 0, j = 0; i < id.length; i++, j++) {
+		while (j < name.length && !/[a-zA-Z0-9]/.test(name[j])) {
+			j++;
+			nonAlnum++;
+		}
+		res += nonAlnum;
+	}
+	return nonAlnum ? res : '';
+}
+
+const modTableCache = new Map<string, { [id: string]: any }>();
+
+function getModdedSearchTable(
+	dex: ModdedDex, base: { [id: string]: any }, overrideKey: string
+) {
+	if (/^gen\d+$/.test(dex.modid)) return base;
+	const cacheKey = `${dex.modid}:${overrideKey}`;
+	const cached = modTableCache.get(cacheKey);
+	if (cached) return cached;
+	const overrides = window.BattleTeambuilderTable?.[dex.modid]?.[overrideKey];
+	if (!overrides) {
+		modTableCache.set(cacheKey, base);
+		return base;
+	}
+	const newIds: string[] = [];
+	for (const id in overrides) {
+		if (overrides[id]?.__full) newIds.push(id);
+	}
+	if (!newIds.length) {
+		modTableCache.set(cacheKey, base);
+		return base;
+	}
+	const table = Object.create(null);
+	for (const id in base) table[id] = base[id];
+	for (const id of newIds) table[id] = overrides[id];
+	modTableCache.set(cacheKey, table);
+	return table;
+}
+
+type ModSearchEntry =
+	| [ID, SearchType]
+	| [ID, SearchType, ID, number];
+
+function addModSearchAliases(entries: ModSearchEntry[], id: ID, name: string, type: SearchType) {
+	const fullSplit = name.split(/ |-/).map(toID);
+	if (fullSplit.length < 2) return;
+	const fullAcronym = fullSplit.map(x => x.charAt(0)).join('') + fullSplit.at(-1)!.slice(1);
+	entries.push([fullAcronym as ID, type, id, 0]);
+	for (let i = 1; i < fullSplit.length; i++) {
+		entries.push([
+			fullSplit.slice(i).join('') as ID,
+			type,
+			id,
+			fullSplit.slice(0, i).join('').length,
+		]);
+	}
+	const spaceSplit = name.split(' ').map(toID);
+	if (spaceSplit.length !== fullSplit.length) {
+		const spaceAcronym = spaceSplit.map(x => x.charAt(0)).join('') + spaceSplit.at(-1)!.slice(1);
+		if (spaceAcronym !== fullAcronym) {
+			entries.push([spaceAcronym as ID, type, id, 0]);
+		}
+	}
+}
+
+function getModSearchIndex(dex: ModdedDex): ModSearchIndex {
+	if (/^gen\d+$/.test(dex.modid)) {
+		return { index: BattleSearchIndex, offset: BattleSearchIndexOffset };
+	}
+	const cached = modSearchIndexCache.get(dex.modid);
+	if (cached) return cached;
+
+	const table = window.BattleTeambuilderTable?.[dex.modid];
+	if (!table) {
+		const result = { index: BattleSearchIndex, offset: BattleSearchIndexOffset };
+		modSearchIndexCache.set(dex.modid, result);
+		return result;
+	}
+
+	const newEntries: ModSearchEntry[] = [];
+	const seen = new Set<string>();
+	const basePlain = new Set<string>();
+	for (const entry of BattleSearchIndex) {
+		if (entry.length === 2) basePlain.add(`${entry[0]} ${entry[1]}`);
+	}
+	const addEntries = (
+		overrides: any, type: SearchType, getName: (id: ID) => string
+	) => {
+		if (!overrides) return;
+		for (const rawId in overrides) {
+			const override = overrides[rawId];
+			if (!override?.__full) continue;
+			const id = rawId as ID;
+			const key = `${id} ${type}`;
+			if (seen.has(key) || basePlain.has(key)) continue;
+			const name = getName(id);
+			if (!name) continue;
+			seen.add(key);
+			newEntries.push([id, type]);
+			addModSearchAliases(newEntries, id, name, type);
+		}
+	};
+	addEntries(table.overrideSpeciesData, 'pokemon', id => dex.species.get(id).name);
+	addEntries(table.overrideMoveData, 'move', id => dex.moves.get(id).name);
+	addEntries(table.overrideItemData, 'item', id => dex.items.get(id).name);
+	addEntries(table.overrideAbilityData, 'ability', id => dex.abilities.get(id).name);
+
+	if (!newEntries.length) {
+		const result = { index: BattleSearchIndex, offset: BattleSearchIndexOffset };
+		modSearchIndexCache.set(dex.modid, result);
+		return result;
+	}
+
+	const entries: ModSearchEntry[] = [];
+	for (const entry of BattleSearchIndex) {
+		if (entry.length > 2) {
+			entries.push([entry[0], entry[1], BattleSearchIndex[entry[2]!][0], entry[3]!]);
+		} else {
+			entries.push([entry[0], entry[1]]);
+		}
+	}
+	for (const entry of newEntries) {
+		let insertAt = entries.length;
+		for (let i = 0; i < entries.length; i++) {
+			if (entries[i][0] > entry[0]) {
+				insertAt = i;
+				break;
+			}
+		}
+		entries.splice(insertAt, 0, entry);
+	}
+
+	const targetIndices = new Map<string, number>();
+	for (let i = 0; i < entries.length; i++) {
+		const entry = entries[i];
+		if (entry.length === 2) {
+			const targetKey = `${entry[0]} ${entry[1]}`;
+			if (!targetIndices.has(targetKey)) targetIndices.set(targetKey, i);
+		}
+	}
+	const index: [ID, SearchType, number?, number?][] = entries.map(entry => {
+		if (entry.length > 2) {
+			return [entry[0], entry[1], targetIndices.get(`${entry[2]} ${entry[1]}`) || 0, entry[3]];
+		}
+		return [entry[0], entry[1]];
+	});
+	const offset = index.map(entry => {
+		if (entry.length > 2) return '';
+		return getSearchIndexOffset(entry[0], entry[1], dex);
+	});
+	const result = { index, offset };
+	modSearchIndexCache.set(dex.modid, result);
+	return result;
+}
+
 /**
  * Backend for search UIs.
  */
@@ -41,6 +213,9 @@ export class DexSearch {
 	dex: ModdedDex = Dex;
 
 	typedSearch: BattleTypedSearch<SearchType> | null = null;
+
+	searchIndex = BattleSearchIndex;
+	searchIndexOffset: any = BattleSearchIndexOffset;
 
 	results: SearchRow[] | null = null;
 	prependResults: SearchRow[] | null = null;
@@ -209,8 +384,13 @@ export class DexSearch {
 		}
 		this.typedSearch = this.getTypedSearch(searchType, format, speciesOrSet);
 		this.numAbilityCols = 0;
+		this.searchIndex = BattleSearchIndex;
+		this.searchIndexOffset = BattleSearchIndexOffset;
 		if (this.typedSearch) {
 			this.dex = this.typedSearch.dex;
+			const searchIndex = getModSearchIndex(this.dex);
+			this.searchIndex = searchIndex.index;
+			this.searchIndexOffset = searchIndex.offset;
 			if (searchType === 'pokemon' && this.dex.gen >= 3 && this.dex.modid !== 'gen7letsgo') {
 				this.numAbilityCols = this.dex.gen < 5 ? 1 : 2;
 			}
@@ -333,9 +513,12 @@ export class DexSearch {
 			}
 		}
 
+		const searchIndex = this.searchIndex;
+		const searchIndexOffset = this.searchIndexOffset;
+
 		// i represents the location of the search index we're looking at
-		let i = DexSearch.getClosest(query);
-		this.exactMatch = (BattleSearchIndex[i][0] === query);
+		let i = DexSearch.getClosest(query, searchIndex);
+		this.exactMatch = (searchIndex[i][0] === query);
 
 		// Even with output buffer buckets, we make multiple passes through
 		// the search index. searchPasses is a queue of which pass we're on:
@@ -377,24 +560,24 @@ export class DexSearch {
 			if (['sub', 'tr'].includes(query) || !toID(BattleAliases[query]).startsWith(query)) {
 				queryAlias = toID(BattleAliases[query]);
 				let aliasPassType: SearchPassType = (queryAlias === 'hiddenpower' ? 'exact' : 'normal');
-				searchPasses.unshift([aliasPassType, DexSearch.getClosest(queryAlias), queryAlias]);
+				searchPasses.unshift([aliasPassType, DexSearch.getClosest(queryAlias, searchIndex), queryAlias]);
 			}
 			this.exactMatch = true;
 		}
 
 		// If there are no matches starting with query: Do a fuzzy match pass
 		// Fuzzy matches will still be shown after alias matches
-		if (!this.exactMatch && BattleSearchIndex[i][0].substr(0, query.length) !== query) {
+		if (!this.exactMatch && searchIndex[i][0].substr(0, query.length) !== query) {
 			// No results start with this. Do a fuzzy match pass.
 			let matchLength = query.length - 1;
 			if (!i) i++;
 			while (matchLength &&
-				BattleSearchIndex[i][0].substr(0, matchLength) !== query.substr(0, matchLength) &&
-				BattleSearchIndex[i - 1][0].substr(0, matchLength) !== query.substr(0, matchLength)) {
+				searchIndex[i][0].substr(0, matchLength) !== query.substr(0, matchLength) &&
+				searchIndex[i - 1][0].substr(0, matchLength) !== query.substr(0, matchLength)) {
 				matchLength--;
 			}
 			let matchQuery = query.substr(0, matchLength);
-			while (i >= 1 && BattleSearchIndex[i - 1][0].substr(0, matchLength) === matchQuery) i--;
+			while (i >= 1 && searchIndex[i - 1][0].substr(0, matchLength) === matchQuery) i--;
 			searchPasses.push(['fuzzy', i, '']);
 		}
 
@@ -421,7 +604,7 @@ export class DexSearch {
 		let illegal = this.typedSearch?.illegalReasons;
 
 		// We aren't actually looping through the entirety of the searchIndex
-		for (i = 0; i < BattleSearchIndex.length; i++) {
+		for (i = 0; i < searchIndex.length; i++) {
 			if (!passType) {
 				let searchPass = searchPasses.shift();
 				if (!searchPass) break;
@@ -430,7 +613,7 @@ export class DexSearch {
 				query = searchPass[2];
 			}
 
-			let entry = BattleSearchIndex[i];
+			let entry = searchIndex[i];
 			let id = entry[0];
 			let type = entry[1];
 
@@ -490,13 +673,13 @@ export class DexSearch {
 				let originalIndex = entry[2]!;
 				if (matchStart) {
 					matchEnd = matchStart + query.length;
-					matchStart += (BattleSearchIndexOffset[originalIndex][matchStart] || '0').charCodeAt(0) - 48;
-					matchEnd += (BattleSearchIndexOffset[originalIndex][matchEnd - 1] || '0').charCodeAt(0) - 48;
+					matchStart += (searchIndexOffset[originalIndex][matchStart] || '0').charCodeAt(0) - 48;
+					matchEnd += (searchIndexOffset[originalIndex][matchEnd - 1] || '0').charCodeAt(0) - 48;
 				}
-				id = BattleSearchIndex[originalIndex][0];
+				id = searchIndex[originalIndex][0];
 			} else {
 				matchEnd = query.length;
-				if (matchEnd) matchEnd += (BattleSearchIndexOffset[i][matchEnd - 1] || '0').charCodeAt(0) - 48;
+				if (matchEnd) matchEnd += (searchIndexOffset[i][matchEnd - 1] || '0').charCodeAt(0) - 48;
 			}
 
 			// some aliases are substrings
@@ -574,24 +757,25 @@ export class DexSearch {
 		let illegalBuf: SearchRow[] = [];
 		let illegal = this.typedSearch?.illegalReasons;
 		if (searchType === 'pokemon') {
+			const pokemonTable = this.typedSearch?.getTable() || BattlePokedex;
 			switch (fType) {
 			case 'type':
 				let type = fId.charAt(0).toUpperCase() + fId.slice(1) as Dex.TypeName;
 				const typeName = TL.type[type] || type;
 				buf.push(['header', TL`${typeName}-type Pokémon`]);
-				for (let id in BattlePokedex) {
-					if (!BattlePokedex[id].types) continue;
+				for (let id in pokemonTable) {
+					if (!pokemonTable[id].types) continue;
 					if (this.dex.species.get(id).types.includes(type)) {
 						(illegal && id in illegal ? illegalBuf : buf).push(['pokemon', id as ID]);
 					}
 				}
 				break;
 			case 'ability':
-				let ability = Dex.abilities.get(fId).name;
-				const abilityName = TL(Dex.abilities.get(fId));
+				let ability = this.dex.abilities.get(fId).name;
+				const abilityName = TL(this.dex.abilities.get(fId));
 				buf.push(['header', TL`${abilityName} Pokémon`]);
-				for (let id in BattlePokedex) {
-					if (!BattlePokedex[id].abilities) continue;
+				for (let id in pokemonTable) {
+					if (!pokemonTable[id].abilities) continue;
 					if (Dex.hasAbility(this.dex.species.get(id), ability)) {
 						(illegal && id in illegal ? illegalBuf : buf).push(['pokemon', id as ID]);
 					}
@@ -599,13 +783,14 @@ export class DexSearch {
 				break;
 			}
 		} else if (searchType === 'move') {
+			const moveTable = this.typedSearch?.getTable() || BattleMovedex;
 			switch (fType) {
 			case 'type':
 				let type = fId.charAt(0).toUpperCase() + fId.slice(1);
 				const typeName = TL.type[type] || type;
 				buf.push(['header', TL`${typeName}-type moves`]);
-				for (let id in BattleMovedex) {
-					if (BattleMovedex[id].type === type) {
+				for (let id in moveTable) {
+					if (moveTable[id].type === type) {
 						(illegal && id in illegal ? illegalBuf : buf).push(['move', id as ID]);
 					}
 				}
@@ -614,8 +799,8 @@ export class DexSearch {
 				let category = fId.charAt(0).toUpperCase() + fId.slice(1);
 				const categoryName = TL.tag[fId] || category;
 				buf.push(['header', TL`${categoryName} moves`]);
-				for (let id in BattleMovedex) {
-					if (BattleMovedex[id].category === category) {
+				for (let id in moveTable) {
+					if (moveTable[id].category === category) {
 						(illegal && id in illegal ? illegalBuf : buf).push(['move', id as ID]);
 					}
 				}
@@ -625,24 +810,24 @@ export class DexSearch {
 		return [...buf, ...illegalBuf];
 	}
 
-	static getClosest(query: string) {
+	static getClosest(query: string, index = BattleSearchIndex) {
 		// binary search through the index!
 		let left = 0;
-		let right = BattleSearchIndex.length - 1;
+		let right = index.length - 1;
 		while (right > left) {
 			let mid = Math.floor((right - left) / 2 + left);
-			if (BattleSearchIndex[mid][0] === query && (mid === 0 || BattleSearchIndex[mid - 1][0] !== query)) {
+			if (index[mid][0] === query && (mid === 0 || index[mid - 1][0] !== query)) {
 				// that's us
 				return mid;
-			} else if (BattleSearchIndex[mid][0] < query) {
+			} else if (index[mid][0] < query) {
 				left = mid + 1;
 			} else {
 				right = mid - 1;
 			}
 		}
-		if (left >= BattleSearchIndex.length - 1) left = BattleSearchIndex.length - 1;
-		else if (BattleSearchIndex[left + 1][0] && BattleSearchIndex[left][0] < query) left++;
-		if (left && BattleSearchIndex[left - 1][0] === query) left--;
+		if (left >= index.length - 1) left = index.length - 1;
+		else if (index[left + 1][0] && index[left][0] < query) left++;
+		if (left && index[left - 1][0] === query) left--;
 		return left;
 	}
 }
@@ -699,9 +884,11 @@ abstract class BattleTypedSearch<T extends SearchType> {
 		this.baseIllegalResults = null;
 
 		if (format.startsWith('gen')) {
+			const fullFormat = format;
 			const gen = (Number(format.charAt(3)) || 6);
 			format = (format.slice(4) || 'customgame') as ID;
-			this.dex = Dex.forGen(gen);
+			this.dex = Dex.forFormat(fullFormat);
+			if (this.dex.modid === `gen${this.dex.gen}`) this.dex = Dex.forGen(gen);
 		} else if (!format) {
 			this.dex = Dex;
 		}
@@ -816,6 +1003,10 @@ abstract class BattleTypedSearch<T extends SearchType> {
 			format = (this.formatType?.includes('champions') ? 'ag' : format.slice(0, -5)) as ID;
 			if (!format) format = 'anythinggoes' as ID;
 		}
+		if (this.dex.modid !== `gen${this.dex.gen}` && format.startsWith(this.dex.modid)) {
+			format = format.slice(this.dex.modid.length) as ID;
+			if (!format) format = 'ou' as ID;
+		}
 		this.format = format;
 
 		this.species = '' as ID;
@@ -913,6 +1104,20 @@ abstract class BattleTypedSearch<T extends SearchType> {
 	}
 	protected getTableKey() {
 		const gen = this.dex.gen;
+		if (this.dex.modid !== `gen${gen}`) {
+			switch (this.formatType) {
+			case 'champions': return 'champions';
+			case 'championsdoubles': return 'championsdoubles';
+			case 'natdexchampions': return 'natdexchampions';
+			case 'letsgo': return 'gen7letsgo';
+			case 'bdsp': return 'gen8bdsp';
+			case 'bdspdoubles': return 'gen8bdspdoubles';
+			case 'bw1': return 'gen5bw1';
+			case 'rs': return 'gen3rs';
+			case 'frlg': return 'gen3frlg';
+			}
+			return this.dex.modid;
+		}
 		switch (this.formatType) {
 		case 'doubles': return `gen${gen}doubles`;
 		case 'letsgo': return 'gen7letsgo';
@@ -979,6 +1184,7 @@ abstract class BattleTypedSearch<T extends SearchType> {
 	}
 	protected canLearn(speciesid: ID, moveid: ID) {
 		const move = this.dex.moves.get(moveid);
+		const isCustomMod = this.dex.modid !== `gen${this.dex.gen}`;
 		if (this.formatType?.includes('natdex') && move.isNonstandard &&
 			move.isNonstandard !== 'Past' && move.isNonstandard !== 'Unobtainable') {
 			return false;
@@ -991,7 +1197,7 @@ abstract class BattleTypedSearch<T extends SearchType> {
 			this.format.startsWith('battlespot') ||
 			this.format.startsWith('battlestadium') ||
 			this.format.startsWith('battlefestival') ||
-			(this.dex.gen === 9 && !this.formatType?.includes('natdex'))
+			(this.dex.gen === 9 && !this.formatType?.includes('natdex') && !isCustomMod)
 		) {
 			if (gen === 9) {
 				genChar = 'a';
@@ -1063,12 +1269,12 @@ abstract class BattleTypedSearch<T extends SearchType> {
 class BattlePokemonSearch extends BattleTypedSearch<'pokemon'> {
 	override sortRow: SearchRow = ['sortpokemon', ''];
 	getTable() {
-		return BattlePokedex;
+		return getModdedSearchTable(this.dex, BattlePokedex, 'overrideSpeciesData');
 	}
 	getDefaultResults(): SearchRow[] {
 		const genHeader = (num: string) => TL`Generation ${num}`;
 		let results: SearchRow[] = [];
-		for (let id in BattlePokedex) {
+		for (let id in this.getTable()) {
 			switch (id) {
 			case 'bulbasaur':
 				results.push(['header', genHeader('1')]);
@@ -1144,6 +1350,9 @@ class BattlePokemonSearch extends BattleTypedSearch<'pokemon'> {
 			table = table[`gen${dex.gen}`];
 		} else if (this.formatType) {
 			table = table[this.getTableKey()];
+		}
+		if (this.dex.modid !== `gen${this.dex.gen}`) {
+			table = BattleTeambuilderTable[this.dex.modid] || table;
 		}
 
 		if (!table.tierSet) {
@@ -1354,11 +1563,11 @@ class BattlePokemonSearch extends BattleTypedSearch<'pokemon'> {
 
 class BattleAbilitySearch extends BattleTypedSearch<'ability'> {
 	getTable() {
-		return BattleAbilities;
+		return getModdedSearchTable(this.dex, BattleAbilities, 'overrideAbilityData');
 	}
 	getDefaultResults(reverseSort?: boolean): SearchRow[] {
 		const results: SearchRow[] = [];
-		for (let id in BattleAbilities) {
+		for (let id in this.getTable()) {
 			results.push(['ability', id as ID]);
 		}
 		if (reverseSort) results.reverse();
@@ -1448,7 +1657,7 @@ class BattleAbilitySearch extends BattleTypedSearch<'ability'> {
 
 class BattleItemSearch extends BattleTypedSearch<'item'> {
 	getTable() {
-		return BattleItems;
+		return getModdedSearchTable(this.dex, BattleItems, 'overrideItemData');
 	}
 	getDefaultResults(): SearchRow[] {
 		let table = BattleTeambuilderTable;
@@ -1522,12 +1731,12 @@ class BattleItemSearch extends BattleTypedSearch<'item'> {
 class BattleMoveSearch extends BattleTypedSearch<'move'> {
 	override sortRow: SearchRow = ['sortmove', ''];
 	getTable() {
-		return BattleMovedex;
+		return getModdedSearchTable(this.dex, BattleMovedex, 'overrideMoveData');
 	}
 	getDefaultResults(): SearchRow[] {
 		let results: SearchRow[] = [];
 		results.push(['header', TL`Moves`]);
-		for (let id in BattleMovedex) {
+		for (let id in this.getTable()) {
 			switch (id) {
 			case 'paleowave':
 				results.push(['header', TL`CAP moves`]);
@@ -1822,6 +2031,7 @@ class BattleMoveSearch extends BattleTypedSearch<'move'> {
 	getBaseResults() {
 		if (!this.species) return this.getDefaultResults();
 		const dex = this.dex;
+		const isCustomMod = dex.modid !== `gen${dex.gen}`;
 		let species = dex.species.get(this.species);
 		const format = this.format;
 		const isHackmons = (format.includes('hackmons') || format.endsWith('bh'));
@@ -1829,7 +2039,7 @@ class BattleMoveSearch extends BattleTypedSearch<'move'> {
 		const isTradebacks = format.includes('tradebacks');
 		const regionBornLegality = dex.gen >= 6 &&
 			(/^battle(spot|stadium|festival)/.test(format) || format.startsWith('bss') ||
-				format.startsWith('vgc') || (dex.gen === 9 && !this.formatType?.includes('natdex')));
+				format.startsWith('vgc') || (dex.gen === 9 && !this.formatType?.includes('natdex') && !isCustomMod));
 
 		let learnsetid = this.firstLearnsetid(species.id);
 		let moves: string[] = [];
@@ -1859,7 +2069,7 @@ class BattleMoveSearch extends BattleTypedSearch<'move'> {
 					) {
 						continue;
 					}
-					if (!this.formatType?.includes('natdex') && move.isNonstandard === "Past") {
+					if (!this.formatType?.includes('natdex') && !isCustomMod && move.isNonstandard === "Past") {
 						continue;
 					}
 					if (
@@ -1894,20 +2104,20 @@ class BattleMoveSearch extends BattleTypedSearch<'move'> {
 		}
 		if (sketch || isHackmons) {
 			if (isHackmons) moves = [];
-			for (let id in BattleMovedex) {
+			for (let id in this.getTable()) {
 				if (!format.startsWith('cap') && (id === 'paleowave' || id === 'shadowstrike')) continue;
 				const move = dex.moves.get(id);
 				if (move.gen > dex.gen || !move.exists) continue;
 				if (sketch) {
 					if (move.flags['nosketch'] || move.isMax || move.isZ) continue;
 					if (move.isNonstandard && move.isNonstandard !== 'Past') continue;
-					if (move.isNonstandard === 'Past' && this.formatType !== 'natdex') continue;
+					if (move.isNonstandard === 'Past' && this.formatType !== 'natdex' && !isCustomMod) continue;
 					sketchMoves.push(move.id);
 				} else {
 					if (!(dex.gen < 8 || this.formatType === 'natdex') && move.isZ) continue;
 					if (typeof move.isMax === 'string') continue;
 					if (move.isMax && dex.gen > 8) continue;
-					if (move.isNonstandard === 'Past' && this.formatType !== 'natdex') continue;
+					if (move.isNonstandard === 'Past' && this.formatType !== 'natdex' && !isCustomMod) continue;
 					if (move.isNonstandard === 'LGPE' && this.formatType !== 'letsgo') continue;
 					moves.push(move.id);
 				}
@@ -1925,7 +2135,7 @@ class BattleMoveSearch extends BattleTypedSearch<'move'> {
 				const moveTypes: string[] = [];
 				const isChampions = this.formatType?.includes('champions');
 				const minObtainableSpeciesGen = isChampions || this.formatType?.includes('bdsp') ||
-					(dex.gen === 9 && this.formatType !== 'natdex') ?
+					(dex.gen === 9 && this.formatType !== 'natdex' && !isCustomMod) ?
 					dex.gen : species.gen;
 				for (let i = dex.gen; i >= minObtainableSpeciesGen && i >= move.gen; i--) {
 					const genDex = Dex.forGen(i);

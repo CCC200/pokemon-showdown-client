@@ -137,7 +137,14 @@ class TeamPanel extends PSRoomPanel<TeamRoom> {
 		if (format in this.formatResources) return Promise.resolve(this.formatResources[format]);
 		return Net('https://www.smogon.com/dex/api/formats/by-ps-name/' + format).get()
 			.then(result => {
-				this.formatResources[format] = JSON.parse(result);
+				const data = JSON.parse(result);
+				if (data && typeof data === 'object' && !Array.isArray(data) &&
+					(data.url || Array.isArray(data.resources))) {
+					if (!Array.isArray(data.resources)) data.resources = [];
+					this.formatResources[format] = data;
+				} else {
+					this.formatResources[format] = null;
+				}
 				return this.formatResources[format];
 			}).catch(err => {
 				this.formatResources[format] = null;
@@ -295,16 +302,17 @@ class TeamPanel extends PSRoomPanel<TeamRoom> {
 		const team = room.team;
 		const info = TeamPanel.formatResources[team.format];
 		const formatName = BattleLog.formatName(team.format);
-		return (info && (info.resources.length || info.url)) ? (
+		const resources = info?.resources || [];
+		return (info && (resources.length || info.url)) ? (
 			<details class="details" open>
 				<summary><strong>{TL`Teambuilding resources for ${formatName}`}</strong></summary>
 				<div style="margin-left:5px"><ul>
-					{info.resources.map(resource => (
+					{resources.map(resource => (
 						<li><p><a href={resource.url} target="_blank">{resource.resource_name}</a></p></li>
 					))}
 				</ul>
 				<p>
-					Find {info.resources.length ? 'more ' : ''}
+					Find {resources.length ? 'more ' : ''}
 					helpful resources for {formatName} on <a href={info.url} target="_blank">the Smogon Dex</a>.
 				</p></div>
 			</details>

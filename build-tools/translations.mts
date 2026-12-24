@@ -43,8 +43,12 @@ const REGION_BY_FILE: Record<string, string> = {
 
 export const TL_CALL_OPTIONS = { regionByFile: REGION_BY_FILE, sharedRegion: 'Generic UI' };
 
+function normalizeNewlines(source: string): string {
+	return source.replace(/\r\n/g, '\n');
+}
+
 function readCatalog(file: string): TranslationCatalog {
-	return validateCatalog(ParsedCatalog.evaluate(fs.readFileSync(file, 'utf8'), file), file);
+	return validateCatalog(ParsedCatalog.evaluate(normalizeNewlines(fs.readFileSync(file, 'utf8')), file), file);
 }
 
 export function loadTranslations(lang: string): TranslationCatalog {
@@ -64,9 +68,9 @@ function isOwnedBy(template: ParsedCatalog, key: string, call: { placeholders: s
  * - `sync=true`: syncs every language's translations to match template files
  */
 export function updateTranslationFiles(options: { sync?: boolean } = {}): TLCalls {
-	const templateSource = fs.readFileSync(TEMPLATE_PATH, 'utf8');
+	const templateSource = normalizeNewlines(fs.readFileSync(TEMPLATE_PATH, 'utf8'));
 	const template = new ParsedCatalog(templateSource, TEMPLATE_PATH);
-	const uiTemplateSource = fs.readFileSync(UI_TEMPLATE_PATH, 'utf8');
+	const uiTemplateSource = normalizeNewlines(fs.readFileSync(UI_TEMPLATE_PATH, 'utf8'));
 	const uiTemplate = new ParsedCatalog(uiTemplateSource, UI_TEMPLATE_PATH);
 
 	const allCalls = findTLCalls(path.resolve(ROOT_PATH, 'play.pokemonshowdown.com/src'), TL_CALL_OPTIONS);
@@ -130,7 +134,7 @@ export function updateTranslationFiles(options: { sync?: boolean } = {}): TLCall
 		localeFiles.push(path.resolve(TRANSLATIONS_PATH, entry.name));
 	}
 	for (const file of localeFiles) {
-		const localeSource = fs.readFileSync(file, 'utf8');
+		const localeSource = normalizeNewlines(fs.readFileSync(file, 'utf8'));
 		const locale = new ParsedCatalog(localeSource, file);
 		const comparison = template.compare(locale);
 		if (!comparison.missing.length && !comparison.extra.length && !comparison.incompatible.length &&

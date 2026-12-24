@@ -192,8 +192,14 @@
 			}
 			teambuilder.formatResources[format] = true; // true - loading, array - loaded
 			$.get('https://www.smogon.com/dex/api/formats/by-ps-name/' + format, {}, function (data) {
-				// if the data doesn't exist, set it to true so it stops trying to load it
-				teambuilder.formatResources[format] = data || true;
+				// if the data doesn't exist or is malformed, set it to true so it stops trying to load it
+				if (data && typeof data === 'object' && !Array.isArray(data) &&
+					(data.url || Array.isArray(data.resources))) {
+					if (!Array.isArray(data.resources)) data.resources = [];
+					teambuilder.formatResources[format] = data;
+				} else {
+					teambuilder.formatResources[format] = true;
+				}
 				teambuilder.update();
 			});
 		},
@@ -1254,16 +1260,20 @@
 				var formatInfo = this.formatResources[this.curTeam.format];
 				// data's there and loaded
 				if (formatInfo && formatInfo !== true) {
-					if (formatInfo.resources.length || formatInfo.url) {
-						buf += '<div style="padding-left: 5px"><h3 style="font-size: 12px">Teambuilding resources for this tier:</h3></div><ul>';
-						for (var i = 0; i < formatInfo.resources.length; i++) {
-							var resource = formatInfo.resources[i];
-							buf += '<li><p><a href="' + resource.url + '" target="_blank">' + resource.resource_name + '</a></p></li>';
+					var resources = Array.isArray(formatInfo.resources) ? formatInfo.resources : [];
+					if (resources.length || formatInfo.url) {
+						buf += '<div style="padding-left: 5px"><h3 style="font-size: 12px">Teambuilding resources for this tier:</h3></div>';
+						if (resources.length) {
+							buf += '<ul>';
+							for (var j = 0; j < resources.length; j++) {
+								var resource = resources[j];
+								buf += '<li><p><a href="' + resource.url + '" target="_blank">' + resource.resource_name + '</a></p></li>';
+							}
+							buf += '</ul>';
 						}
+						var desc = resources.length ? 'more ' : '';
+						buf += '<div style="padding-left: 5px">Find ' + desc + 'helpful resources for this tier on <a href="' + formatInfo.url + '" target="_blank">the Smogon Dex</a>.</div>';
 					}
-					buf += '</ul>';
-					var desc = formatInfo.resources.length ? 'more ' : '';
-					buf += '<div style="padding-left: 5px">Find ' + desc + 'helpful resources for this tier on <a href="' + formatInfo.url + '" target="_blank">the Smogon Dex</a>.</div>';
 				}
 				buf += '<form id="pokepasteForm" style="display:inline" method="post" action="https://pokepast.es/create" target="_blank">';
 				buf += '<input type="hidden" name="title" id="pasteTitle">';

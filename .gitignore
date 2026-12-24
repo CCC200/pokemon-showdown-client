@@ -27,6 +27,7 @@ npm-debug.log
 
 # built from other sources
 /play.pokemonshowdown.com/caches/
+/play.pokemonshowdown.com/config/config-local.js
 /play.pokemonshowdown.com/data/
 /play.pokemonshowdown.com/js/
 /play.pokemonshowdown.com/ads.txt

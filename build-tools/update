@@ -91,6 +91,13 @@ for (const filename of ['config/config.js', ...(hasTestConfig ? ['config/config-
 	}
 	fs.writeFileSync(filename, configBuf);
 }
+// Test clients need the local config, not the live site's config. Copy it to a
+// real file inside the served directory because the checked-in config.js there
+// is a symlink, which Windows checkouts may treat as a plain text file.
+fs.writeFileSync(
+	'play.pokemonshowdown.com/config/config-local.js',
+	fs.readFileSync('config/config.js', UTF8)
+);
 console.log("DONE");
 
 /*********************************************************

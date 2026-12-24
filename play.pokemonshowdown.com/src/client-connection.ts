@@ -137,7 +137,7 @@ export class PSConnection {
 		if (this.worker) return; // must be one or the other
 
 		const server = PS.server;
-		const port = server.protocol === 'https' ? `:${server.port}` : `:${server.httpport!}`;
+		const port = server.protocol === 'https' ? `:${server.port}` : `:${server.httpport || server.port}`;
 		const url = `${server.protocol}://${server.host}${port}${server.prefix}`;
 
 		try {
