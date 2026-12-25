@@ -1917,7 +1917,7 @@ class TeamTextbox extends preact.Component<{
 			<span class="detailcell">
 				<label>{TL`Shiny`}</label>{set.shiny ? 'Yes' : '\u2014'}
 			</span>
-			{editor.gen === 9 && !editor.format.isChampions ? (
+			{editor.gen === 9 && !editor.format.isChampions && !editor.dex.disableTeraTypes ? (
 				<span class="detailcell">
 					<label>{TL`Tera`}</label><PSIcon type={set.teraType || species.requiredTeraType || species.types[0]} />
 				</span>
@@ -3135,7 +3135,7 @@ class TeamEditorForm extends preact.Component<{
 										src={`${Dex.resourcePrefix}sprites/misc/shiny.png`} width={18} height={18} alt="Yes" style="margin-top: -2px"
 									/> : '\u2014'}
 								</span>}
-								{editor.gen === 9 && !editor.format.isChampions && <span class="detailcell">
+								{editor.gen === 9 && !editor.format.isChampions && !editor.dex.disableTeraTypes && <span class="detailcell">
 									<label>{TL`Tera`}</label> {}
 									<PSIcon type={set.teraType || species.requiredTeraType || species.types[0]} new={!editor.narrow} tera />
 								</span>}
@@ -4024,6 +4024,11 @@ class DetailsForm extends preact.Component<{
 	changeTera = (ev: Event) => {
 		const target = ev.currentTarget as HTMLInputElement;
 		const { editor, set } = this.props;
+		if (editor.dex.disableTeraTypes) {
+			delete set.teraType;
+			this.props.onChange();
+			return;
+		}
 		const species = editor.dex.species.get(set.species);
 		if (!target.value || target.value === (species.requiredTeraType || species.types[0])) {
 			delete set.teraType;
@@ -4199,7 +4204,7 @@ class DetailsForm extends preact.Component<{
 						))}
 					</select></label>
 				</p>}
-				{editor.gen === 9 && !editor.format.isChampions && <p>
+				{editor.gen === 9 && !editor.format.isChampions && !editor.dex.disableTeraTypes && <p>
 					<label class="label" title={TL`Tera Type`}>
 						{TL.label(TL`Tera Type`)}{}
 						{species.requiredTeraType && editor.format.formeLegality === 'normal' ? (

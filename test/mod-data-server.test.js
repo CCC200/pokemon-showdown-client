@@ -40,6 +40,9 @@ if (skip) {
 			assert.deepEqual(getProblems({ ...baseSet(), species: 'Venusaur-Mega' }), [
 				'The Pokemon "Venusaur-Mega" is not available in this mod.',
 			]);
+			assert.deepEqual(getProblems({ ...baseSet(), species: 'Rayquaza-Mega' }), [
+				'The Pokemon "Rayquaza-Mega" is not available in this mod.',
+			]);
 		});
 
 		it('rejects inherited items and moves', () => {
@@ -54,6 +57,34 @@ if (skip) {
 		it('allows explicitly defined move aliases', () => {
 			const problems = getProblems({ ...baseSet(), moves: ['High Jump Kick'] });
 			assert.ok(!problems.some(problem => problem.includes('is not an available move')));
+		});
+
+		it('ignores Tera types when disabled', () => {
+			const set = { ...baseSet(), teraType: 'Flying' };
+			const problems = getProblems(set);
+			assert.equal(set.teraType, undefined);
+			assert.ok(!problems.some(problem => /terastal|tera type/i.test(problem)));
+		});
+
+		it('disables Tera in battles without a Terastal Clause rule', () => {
+			const common = require('../caches/pokemon-showdown/test/common');
+			const battle = common.mod('polishedcrystal').createBattle(
+				{ formatid: 'gen9polishedcrystalou' },
+				[[{ ...baseSet(), item: 'Leftovers', teraType: 'Flying' }], [{ ...baseSet(), item: 'Leftovers' }]]
+			);
+			assert.equal(battle.ruleTable.has('terastalclause'), false);
+			assert.equal(battle.ruleTable.has('megarayquazaclause'), false);
+			const pokemon = battle.p1.pokemon[0];
+			assert.equal(pokemon.canTerastallize, null);
+			assert.equal(pokemon.teraType, 'Flying');
+			const switchData = pokemon.getSwitchRequestData();
+			assert.equal(switchData.teraType, undefined);
+			assert.equal(switchData.terastallized, undefined);
+			assert.equal(battle.actions.canTerastallize(pokemon), null);
+			battle.actions.terastallize(pokemon);
+			assert.equal(pokemon.terastallized, undefined);
+			assert.equal(battle.p1.activeRequest.active[0].canTerastallize, undefined);
+			assert.equal(battle.p1.activeRequest.side.pokemon[0].teraType, undefined);
 		});
 	});
 }

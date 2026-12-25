@@ -1380,7 +1380,7 @@
 						buf += '<span class="detailcell"><label>Gmax</label>' + (set.gigantamax || species.forme === 'Gmax' ? 'Yes' : 'No') + '</span>';
 					}
 				}
-				if (this.curTeam.gen === 9 && !isChampions) {
+				if (this.curTeam.gen === 9 && !isChampions && !this.curTeam.dex.disableTeraTypes) {
 					buf += '<span class="detailcell"><label>Tera Type</label>' + (set.teraType || species.requiredTeraType || species.types[0]) + '</span>';
 				}
 			}
@@ -1929,7 +1929,11 @@
 
 			// never preserve current set tera, even if smogon set used default
 			if (this.curSet.gen === 9 && !this.curTeam.format.includes('champions')) {
-				curSet.teraType = sampleSet.teraType || species.requiredTeraType || species.types[0];
+				if (this.curTeam.dex.disableTeraTypes) {
+					delete curSet.teraType;
+				} else {
+					curSet.teraType = sampleSet.teraType || species.requiredTeraType || species.types[0];
+				}
 			}
 
 			var text = Storage.exportTeam([curSet]);
@@ -3007,7 +3011,7 @@
 				buf += '</select></div></div>';
 			}
 
-			if (this.curTeam.gen === 9 && !isChampions) {
+			if (this.curTeam.gen === 9 && !isChampions && !this.curTeam.dex.disableTeraTypes) {
 				buf += '<div class="formrow"><label class="formlabel" title="Tera Type">Tera Type:</label><div>';
 				buf += '<select name="teratype" class="button">';
 				var types = Dex.types.all();
@@ -3096,7 +3100,7 @@
 
 			// Tera type
 			var teraType = this.$chart.find('select[name=teratype]').val();
-			if (!isChampions && Dex.types.isName(teraType)) {
+			if (!isChampions && !this.curTeam.dex.disableTeraTypes && Dex.types.isName(teraType)) {
 				set.teraType = teraType || species.requiredTeraType || species.types[0];
 			} else {
 				delete set.teraType;
@@ -3127,7 +3131,7 @@
 						buf += '<span class="detailcell"><label>Gmax</label>' + (set.gigantamax || species.forme === 'Gmax' ? 'Yes' : 'No') + '</span>';
 					}
 				}
-				if (this.curTeam.gen === 9 && !isChampions) {
+				if (this.curTeam.gen === 9 && !isChampions && !this.curTeam.dex.disableTeraTypes) {
 					buf += '<span class="detailcell"><label>Tera Type</label>' + (set.teraType || species.requiredTeraType || species.types[0]) + '</span>';
 				}
 			}

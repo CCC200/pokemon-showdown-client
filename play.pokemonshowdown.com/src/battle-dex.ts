@@ -355,6 +355,7 @@ export const Dex = new class implements ModdedDex {
 	readonly gen = 9;
 	/** Gen used for battle graphics (sprites, backgrounds, scaling) */
 	readonly graphicsGen = 9;
+	readonly disableTeraTypes = false;
 	readonly modid = 'gen9' as ID;
 	readonly sprites: ModSpriteManifest | null = null;
 	readonly allowedSpecies: AllowedIds | null = null;
@@ -1297,6 +1298,7 @@ export class ModdedDex {
 	readonly gen: number;
 	/** Gen used for battle graphics (sprites, backgrounds, scaling) */
 	readonly graphicsGen: number;
+	readonly disableTeraTypes: boolean;
 	readonly modid: ID;
 	readonly sprites: ModSpriteManifest | null = null;
 	readonly allowedSpecies: AllowedIds | null = null;
@@ -1318,6 +1320,7 @@ export class ModdedDex {
 		if (!gen) throw new Error("Unsupported modid");
 		this.gen = gen;
 		this.graphicsGen = table?.graphicsGen ?? table?.teambuilderConfig?.graphicsGen ?? gen;
+		this.disableTeraTypes = !!table?.teambuilderConfig?.disableTeraTypes;
 		this.sprites = table?.sprites ?? null;
 		this.allowedSpecies = toAllowedIds(table?.allowedSpecies);
 		this.allowedItems = toAllowedIds(table?.allowedItems);

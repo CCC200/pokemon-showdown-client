@@ -19,6 +19,12 @@ describe('Polished Crystal mod data', () => {
 		assert.equal(dex.graphicsGen, 2);
 	});
 
+	it('exposes the disabled Tera setting', () => {
+		assert.equal(dex.disableTeraTypes, true);
+		assert.equal(Dex.disableTeraTypes, false);
+		assert.equal(Dex.mod('gen9').disableTeraTypes, false);
+	});
+
 	it('loads allowlists of only explicitly defined mod data', () => {
 		const table = window.BattleTeambuilderTable.polishedcrystal;
 		assert.equal(typeof dex.allowedSpecies, 'object');
