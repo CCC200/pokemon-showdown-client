@@ -11,7 +11,7 @@
 
 import preact from "../js/lib/preact";
 import type { Pokemon, ServerPokemon } from "./battle.ts";
-import { Dex, PSUtils, TL, toID } from "./battle-dex.ts";
+import { Dex, PSUtils, TL, toID, type ModdedDex } from "./battle-dex.ts";
 import type { Args } from "./battle-text-parser.ts";
 import { BattleTooltips } from "./battle-tooltips.ts";
 import { Net } from "./client-connection.ts";
@@ -1746,12 +1746,12 @@ export class ReconnectTimer extends preact.Component {
 }
 
 export function PSIcon(
-	props: { pokemon: string | Pokemon | ServerPokemon | Dex.PokemonSet | null } |
+	props: { pokemon: string | Pokemon | ServerPokemon | Dex.PokemonSet | null, dex?: ModdedDex } |
 		{ item: string | null } | { type: string, b?: boolean, new?: boolean, tera?: boolean, hideAlt?: boolean } |
 		{ category: string } | { gender: string }
 ) {
 	if ('pokemon' in props) {
-		return <span class="picon" style={Dex.getPokemonIcon(props.pokemon)} />;
+		return <span class="picon" style={Dex.getPokemonIcon(props.pokemon, false, props.dex)} />;
 	}
 	if ('item' in props) {
 		return <span class="itemicon" style={Dex.getItemIcon(props.item)} />;

@@ -1,0 +1,119 @@
+const assert = require('assert').strict;
+const { describe, it } = require('node:test');
+
+window = global;
+// battle-dex's bundle expects the global Pokemon class from battle.js
+window.Pokemon = class Pokemon {};
+
+require('../play.pokemonshowdown.com/js/battle-dex.js');
+window.BattlePokedex = require('../play.pokemonshowdown.com/data/pokedex.js').BattlePokedex;
+window.BattleTeambuilderTable = require('../play.pokemonshowdown.com/data/teambuilder-tables.js').BattleTeambuilderTable;
+
+const RESOURCE_PREFIX = 'https://play.pokemonshowdown.com/';
+
+describe('Polished Crystal mod data', () => {
+	const dex = Dex.mod('polishedcrystal');
+
+	it('uses gen 9 mechanics with gen 2 graphics', () => {
+		assert.equal(dex.gen, 9);
+		assert.equal(dex.graphicsGen, 2);
+	});
+
+	it('resolves cosmetic formes with inherited base data', () => {
+		const arbokKanto = dex.species.get('Arbok-Kanto');
+		assert.equal(arbokKanto.exists, true);
+		assert.equal(arbokKanto.isCosmeticForme, true);
+		assert.equal(arbokKanto.baseSpecies, 'Arbok');
+		assert.equal(arbokKanto.forme, 'Kanto');
+		assert.equal(arbokKanto.spriteid, 'arbok-kanto');
+		assert.equal(arbokKanto.tier, 'OU');
+		assert.deepEqual(arbokKanto.types, ['Poison']);
+		assert.equal(arbokKanto.baseStats.atk, 95);
+		assert.deepEqual(arbokKanto.abilities, { 0: 'Intimidate', 1: 'Shed Skin', H: 'Unnerve' });
+
+		const pichu = dex.species.get('pichuspikyeared');
+		assert.equal(pichu.exists, true);
+		assert.equal(pichu.isCosmeticForme, true);
+		assert.equal(pichu.forme, 'Spiky-eared');
+		assert.equal(pichu.tier, 'LC');
+		assert.equal(pichu.isNonstandard, null);
+	});
+
+	it('resolves new non-cosmetic formes', () => {
+		const mewtwo = dex.species.get('Mewtwo-Armored');
+		assert.equal(mewtwo.exists, true);
+		assert.equal(mewtwo.baseSpecies, 'Mewtwo');
+		assert.equal(mewtwo.forme, 'Armored');
+		assert.equal(mewtwo.spriteid, 'mewtwo-armored');
+		assert.equal(mewtwo.tier, 'Uber');
+		assert.deepEqual(mewtwo.types, ['Psychic', 'Steel']);
+	});
+
+	it('uses client-hosted mod sprites for battle sprites', () => {
+		const sprite = Dex.getSpriteData('Arbok-Kanto', true, { gen: 2, dex });
+		assert.equal(sprite.url, `${RESOURCE_PREFIX}sprites/polishedcrystal/front/arbokkanto.png`);
+		assert.equal(sprite.gen, 2);
+		assert.equal(sprite.w, 192);
+		assert.equal(sprite.h, 192);
+
+		const shiny = Dex.getSpriteData('Arbok-Kanto', true, { gen: 2, dex, shiny: true });
+		assert.equal(shiny.url, `${RESOURCE_PREFIX}sprites/polishedcrystal/front-shiny/arbokkanto.png`);
+
+		const back = Dex.getSpriteData('Arbok-Kanto', false, { gen: 2, dex });
+		assert.equal(back.url, `${RESOURCE_PREFIX}sprites/polishedcrystal/back/arbokkanto.png`);
+
+		const officialForme = Dex.getSpriteData('Arcanine-Hisui', true, { gen: 2, dex });
+		assert.equal(officialForme.url, `${RESOURCE_PREFIX}sprites/polishedcrystal/front/arcanine-hisui.png`);
+	});
+
+	it('falls back to official sprites for species without mod sprites', () => {
+		const fallbackName = ['Darmanitan', 'Toxapex'].find(name => {
+			const species = dex.species.get(name);
+			return species.exists && !dex.sprites.front[species.spriteid] && !dex.sprites.front[species.id];
+		});
+		assert.ok(fallbackName, 'expected at least one species without mod sprites');
+		const sprite = Dex.getSpriteData(fallbackName, true, { gen: 2, dex });
+		assert.equal(sprite.url, `${RESOURCE_PREFIX}sprites/gen5/${fallbackName.toLowerCase()}.png`);
+	});
+
+	it('uses mod icons with fallback to the official icon sheet', () => {
+		const arbokIcon = Dex.getPokemonIcon('Arbok-Kanto', false, dex);
+		assert.match(arbokIcon, /sprites\/polishedcrystal\/icons\/arbokkanto\.png/);
+
+		const mewtwoIcon = Dex.getPokemonIcon({ species: 'Mewtwo-Armored' }, false, dex);
+		assert.match(mewtwoIcon, /sprites\/polishedcrystal\/icons\/mewtwoarmored\.png/);
+
+		const sheetIcon = Dex.getPokemonIcon('Abra', false, dex);
+		assert.match(sheetIcon, /sprites\/pokemonicons-sheet\.png/);
+	});
+
+	it('uses mod sprites in the teambuilder', () => {
+		const data = Dex.getTeambuilderSpriteData({ species: 'Arbok-Kanto' }, dex);
+		assert.equal(data.spriteid, 'arbokkanto');
+		assert.equal(data.spriteDir, 'sprites/polishedcrystal/front');
+		assert.equal(data.pixelated, true);
+
+		const normal = Dex.getTeambuilderSprite({ species: 'Arbok-Kanto' }, dex);
+		assert.match(normal, /sprites\/polishedcrystal\/front\/arbokkanto\.png/);
+
+		const shiny = Dex.getTeambuilderSprite({ species: 'Arbok-Kanto', shiny: true }, dex);
+		assert.match(shiny, /sprites\/polishedcrystal\/front-shiny\/arbokkanto\.png/);
+
+		const fallbackName = ['Darmanitan', 'Toxapex'].find(name => {
+			const species = dex.species.get(name);
+			return species.exists && !dex.sprites.front[species.spriteid] && !dex.sprites.front[species.id];
+		});
+		assert.ok(fallbackName);
+		const official = Dex.getTeambuilderSprite({ species: fallbackName }, dex);
+		assert.equal(official, `background-image:url(${RESOURCE_PREFIX}sprites/gen5/${fallbackName.toLowerCase()}.png);background-position:10px 5px;background-repeat:no-repeat;`);
+	});
+
+	it('keeps official sprites for other mods and base Dex', () => {
+		const base = Dex.getSpriteData('Arbok', true, { gen: 9 });
+		assert.equal(base.url, `${RESOURCE_PREFIX}sprites/gen5/arbok.png`);
+		const gen2 = Dex.forGen(2);
+		const gen2Sprite = Dex.getSpriteData('Arbok', true, { gen: 2, dex: gen2 });
+		assert.equal(gen2Sprite.url, `${RESOURCE_PREFIX}sprites/gen2/arbok.png`);
+		assert.equal(gen2.graphicsGen, 2);
+	});
+});

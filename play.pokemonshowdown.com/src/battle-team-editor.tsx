@@ -2025,11 +2025,11 @@ class TeamTextbox extends preact.Component<{
 						const prevOffset = i === 0 ? 8 : this.setInfo[i - 1].bottomY;
 						const species = editor.dex.species.get(info.species);
 						const num = Dex.getPokemonIconNum(species.id);
-						if (!num) return null;
+						if (!num && !editor.dex.sprites?.icons?.[species.id]) return null;
 
 						if (editor.narrow) {
 							return <div style={`top:${prevOffset + 1}px;left:5px;position:absolute;text-align:center;pointer-events:none`}>
-								<div><PSIcon pokemon={species.id} /></div>
+								<div><PSIcon pokemon={species.id} dex={editor.dex} /></div>
 								{species.types.map(type => <div><PSIcon type={type} hideAlt={editor.readonly} /></div>)}
 								<div><PSIcon item={set.item || null} /></div>
 							</div>;
@@ -2351,7 +2351,7 @@ class TeamEditorForm extends preact.Component<{
 						class={`button picontab${cur(i)}`} onClick={this.setFocus}
 						value={`set-${i}-${type}`}
 					>
-						<PSIcon pokemon={curSet} /><br />
+						<PSIcon pokemon={curSet} dex={editor.dex} /><br />
 						{editor.getNickname(curSet)}
 					</button></li>)}
 					{editor.canAdd() && <li><button
@@ -4219,26 +4219,29 @@ class DetailsForm extends preact.Component<{
 						)}
 					</label>
 				</p>}
-				{species.cosmeticFormes && <div>
-					<p><strong>{TL.label(TL`Form`)}</strong></p>
-					<div style="display:flex;flex-wrap:wrap;gap:6px;max-width:400px;">
-						{(() => {
-							const baseId = toID(species.baseSpecies);
-							const forms = species.cosmeticFormes?.length ? [baseId, ...species.cosmeticFormes.map(toID)] : [baseId];
-							return forms.map(id => {
+				{(() => {
+					// Cosmetic formes don't list their own cosmeticFormes, so fall back to the base species'.
+					const cosmeticFormes = species.cosmeticFormes || editor.dex.species.get(species.baseSpecies).cosmeticFormes;
+					if (!cosmeticFormes?.length) return null;
+					const baseId = toID(species.baseSpecies);
+					const forms = [baseId, ...cosmeticFormes.map(toID)];
+					return <div>
+						<p><strong>{TL.label(TL`Form`)}</strong></p>
+						<div style="display:flex;flex-wrap:wrap;gap:6px;max-width:400px;">
+							{forms.map(id => {
 								const sp = editor.dex.species.get(id);
 								const isCur = toID(set.species) === id;
 								return <button
 									value={id} class={`button piconbtn${isCur ? ' cur' : ''}`}
 									style={{ padding: '2px' }} onClick={this.selectSprite}
 								>
-									<PSIcon pokemon={{ species: sp.name } as Dex.PokemonSet} />
+									<PSIcon pokemon={{ species: sp.name } as Dex.PokemonSet} dex={editor.dex} />
 									<br />{sp.forme || sp.baseForme || sp.baseSpecies}
 								</button>;
-							});
-						})()}
-					</div>
-				</div>}
+							})}
+						</div>
+					</div>;
+				})()}
 			</div>
 		</div>;
 	}

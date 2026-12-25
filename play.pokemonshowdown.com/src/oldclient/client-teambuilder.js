@@ -33,6 +33,9 @@
 				if (this.curTeam.format.includes('champions')) {
 					this.curTeam.dex = Dex.mod('champions');
 				}
+				if (this.curTeam.format.includes('polishedcrystal')) {
+					this.curTeam.dex = Dex.mod('polishedcrystal');
+				}
 				Storage.activeSetList = this.curSetList;
 			}
 		},
@@ -767,6 +770,9 @@
 			if (this.curTeam.format.includes('champions')) {
 				this.curTeam.dex = Dex.mod('champions');
 			}
+			if (this.curTeam.format.includes('polishedcrystal')) {
+				this.curTeam.dex = Dex.mod('polishedcrystal');
+			}
 			Storage.activeSetList = this.curSetList = Storage.unpackTeam(this.curTeam.team);
 			this.curTeamIndex = i;
 			this.update();
@@ -1322,7 +1328,7 @@
 
 			// icon
 			buf += '<div class="setcol setcol-icon">';
-			if (species.cosmeticFormes) {
+			if (species.cosmeticFormes || this.curTeam.dex.species.get(species.baseSpecies).cosmeticFormes) {
 				buf += '<div class="setcell-sprite changeform"><i class="fa fa-caret-down"></i></div>';
 			} else {
 				buf += '<div class="setcell-sprite"></div>';
@@ -1638,6 +1644,9 @@
 			if (this.curTeam.format.includes('champions')) {
 				this.curTeam.dex = Dex.mod('champions');
 			}
+			if (this.curTeam.format.includes('polishedcrystal')) {
+				this.curTeam.dex = Dex.mod('polishedcrystal');
+			}
 			this.save();
 			if (this.curTeam.gen === 5 && !Dex.loadedSpriteData['bw']) Dex.loadSpriteData('bw');
 			this.update();
@@ -1685,7 +1694,7 @@
 				var species = Dex.species.get(res.species);
 
 				buf += '<div class="result" data-id="' + i + '">';
-				buf += '<div class="section"><span class="icon" style="' + Dex.getPokemonIcon(species.name) + '"></span>';
+				buf += '<div class="section"><span class="icon" style="' + Dex.getPokemonIcon(species.name, false, this.curTeam && this.curTeam.dex) + '"></span>';
 				buf += '<span class="species">' + (species.name === species.baseSpecies ? BattleLog.escapeHTML(species.name) : (BattleLog.escapeHTML(species.baseSpecies) + '-<small>' + BattleLog.escapeHTML(species.name.substr(species.baseSpecies.length + 1)) + '</small>')) + '</span></div>';
 				buf += '<div class="section"><span class="ability-item">' + (BattleLog.escapeHTML(res.ability) || '<i>No ability</i>') + '<br />' + (BattleLog.escapeHTML(res.item) || '<i>No item</i>') + '</span></div>';
 				buf += '<div class="section no-border">';
@@ -1941,7 +1950,8 @@
 			i = +($(button).closest('li').attr('value'));
 			app.addPopup(MoveSetPopup, {
 				i: i,
-				team: this.curSetList
+				team: this.curSetList,
+				dex: this.curTeam.dex
 			});
 		},
 		deleteSet: function (i, button) {
@@ -2041,7 +2051,7 @@
 			}
 			for (var i = start; i < end; i++) {
 				var set = this.curSetList[i];
-				var pokemonicon = '<span class="picon pokemonicon-' + i + '" style="' + Dex.getPokemonIcon(set) + '"></span>';
+				var pokemonicon = '<span class="picon pokemonicon-' + i + '" style="' + Dex.getPokemonIcon(set, false, this.curTeam.dex) + '"></span>';
 				if (!set.species) {
 					buf += '<button disabled class="addpokemon" aria-label="Add Pok&eacute;mon"><i class="fa fa-plus"></i></button> ';
 					isAdd = true;
@@ -2064,7 +2074,7 @@
 				.attr('style', Dex.getTeambuilderSprite(set, this.curTeam.dex))
 				.toggleClass('pixelated', !!Dex.getTeambuilderSpriteData(set, this.curTeam.dex).pixelated);
 
-			this.$('.pokemonicon-' + this.curSetLoc).css('background', Dex.getPokemonIcon(set).substr(11));
+			this.$('.pokemonicon-' + this.curSetLoc).css('background', Dex.getPokemonIcon(set, false, this.curTeam.dex).substr(11));
 
 			var item = this.curTeam.dex.items.get(set.item);
 			if (item.id) {
@@ -3000,7 +3010,7 @@
 			}
 
 			buf += '</form>';
-			if (species.cosmeticFormes) {
+			if (species.cosmeticFormes || this.curTeam.dex.species.get(species.baseSpecies).cosmeticFormes) {
 				buf += '<button class="altform button">Change sprite</button>';
 			}
 
@@ -3734,12 +3744,13 @@
 			var buf = '<ul class="popupmenu">';
 			this.i = data.i;
 			this.team = data.team;
+			this.dex = data.dex;
 			for (var i = 0; i < data.team.length; i++) {
 				var set = data.team[i];
 				if (i !== data.i && i !== data.i + 1) {
 					buf += '<li><button name="moveHere" value="' + i + '" class="option"><i class="fa fa-arrow-right"></i> Move here</button></li>';
 				}
-				buf += '<li' + (i === data.i ? ' style="opacity:.3"' : ' style="opacity:.6"') + '><span class="picon" style="display:inline-block;vertical-align:middle;' + Dex.getPokemonIcon(set) + '"></span> ' + BattleLog.escapeHTML(set.name || set.species) + '</li>';
+				buf += '<li' + (i === data.i ? ' style="opacity:.3"' : ' style="opacity:.6"') + '><span class="picon" style="display:inline-block;vertical-align:middle;' + Dex.getPokemonIcon(set, false, this.dex) + '"></span> ' + BattleLog.escapeHTML(set.name || set.species) + '</li>';
 			}
 			if (i !== data.i && i !== data.i + 1) {
 				buf += '<li><button name="moveHere" value="' + i + '" class="option"><i class="fa fa-arrow-right"></i> Move here</button></li>';
@@ -3790,7 +3801,8 @@
 			var dex = this.room.curTeam.dex;
 			var species = dex.species.get(this.curSet.species);
 			var baseid = toID(species.baseSpecies);
-			var forms = [baseid].concat(species.cosmeticFormes.map(toID));
+			var cosmeticFormes = species.cosmeticFormes || dex.species.get(species.baseSpecies).cosmeticFormes || [];
+			var forms = [baseid].concat(cosmeticFormes.map(toID));
 			var maxSpriteSize = 96;
 
 			var buf = '';
@@ -3808,7 +3820,7 @@
 				var spriteDim = 'width: ' + spriteSize + 'px; height: ' + spriteSize + 'px;';
 				var resize = (data.h ? 'background-size:' + data.h + 'px;' : '');
 				buf += '<button name="setForm" value="' + form + '" style="';
-				buf += 'background-image: url(' + Dex.resourcePrefix + data.spriteDir + '/' + spriteid + '.png); ' + spriteDim + resize + '" class="option';
+				buf += 'background-image: url(' + Dex.resourcePrefix + data.spriteDir + '/' + data.spriteid + '.png); ' + spriteDim + resize + '" class="option';
 				if (data.pixelated) buf += ' pixelated';
 				buf += (form === (species.forme || '') ? ' cur' : '') + '"></button>';
 			}

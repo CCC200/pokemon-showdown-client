@@ -576,7 +576,7 @@ export class BattleScene implements BattleSceneStub {
 	}
 
 	updateGen() {
-		let gen = this.battle.gen;
+		let gen = this.battle.dex.graphicsGen;
 		if (Dex.prefs('nopastgens')) gen = 6;
 		if (Dex.prefs('bwgfx') && gen > 5) gen = 5;
 		this.gen = gen;
@@ -701,7 +701,7 @@ export class BattleScene implements BattleSceneStub {
 				}
 			} else if (iconType === 'pseudo-zoroark') {
 				const unrevealedIllusion = BattleLog.escapeHTML(TL`Unrevealed Illusion user`);
-				pokemonhtml += `<span class="picon" style="${Dex.getPokemonIcon('zoroark')}" title="${unrevealedIllusion}" aria-label="${unrevealedIllusion}"></span>`;
+				pokemonhtml += `<span class="picon" style="${Dex.getPokemonIcon('zoroark', false, this.battle.dex)}" title="${unrevealedIllusion}" aria-label="${unrevealedIllusion}"></span>`;
 			} else if (!poke) {
 				const notRevealed = BattleLog.escapeHTML(TL`Not revealed`);
 				pokemonhtml += `<span class="picon" style="${Dex.getPokemonIcon('pokeball')}" title="${notRevealed}" aria-label="${notRevealed}"></span>`;
@@ -709,10 +709,10 @@ export class BattleScene implements BattleSceneStub {
 				// in VGC (bring 6 pick 4) and other pick-less-than-you-bring formats, this is
 				// a pokemon that's been brought but not necessarily picked
 				const details = this.getDetailsText(poke);
-				pokemonhtml += `<span${tooltipCode} style="${Dex.getPokemonIcon(poke, !side.isFar)};opacity:0.6" aria-label="${details}"></span>`;
+				pokemonhtml += `<span${tooltipCode} style="${Dex.getPokemonIcon(poke, !side.isFar, this.battle.dex)};opacity:0.6" aria-label="${details}"></span>`;
 			} else {
 				const details = this.getDetailsText(poke);
-				pokemonhtml += `<span${tooltipCode} style="${Dex.getPokemonIcon(poke, !side.isFar)}" aria-label="${details}"></span>`;
+				pokemonhtml += `<span${tooltipCode} style="${Dex.getPokemonIcon(poke, !side.isFar, this.battle.dex)}" aria-label="${details}"></span>`;
 			}
 			if (i % 3 === 2) pokemonhtml += `</div><div class="teamicons">`;
 		}
@@ -884,6 +884,7 @@ export class BattleScene implements BattleSceneStub {
 					gen: this.gen,
 					noScale: true,
 					mod: this.mod,
+					dex: this.battle.dex,
 				});
 				let y = 0;
 				let x = 0;
@@ -1135,6 +1136,7 @@ export class BattleScene implements BattleSceneStub {
 		const sprite = new PokemonSprite(Dex.getSpriteData(pokemon, pokemon.side.isFar, {
 			gen: this.gen,
 			mod: this.mod,
+			dex: this.battle.dex,
 		}), {
 			x: pokemon.side.x,
 			y: pokemon.side.y,
@@ -2037,6 +2039,7 @@ export class PokemonSprite extends Sprite {
 		const subsp = Dex.getSpriteData('substitute', this.isFrontSprite, {
 			gen: this.scene.gen,
 			mod: this.scene.mod,
+			dex: this.scene.battle.dex,
 		});
 		this.subsp = subsp;
 		this.$sub = $('<img src="' + subsp.url + '" style="display:block;opacity:0;position:absolute"' + (subsp.pixelated ? ' class="pixelated"' : '') + ' />');
@@ -2152,6 +2155,7 @@ export class PokemonSprite extends Sprite {
 			this.sp = Dex.getSpriteData(pokemon, this.isFrontSprite, {
 				gen: this.scene.gen,
 				mod: this.scene.mod,
+				dex: this.scene.battle.dex,
 			});
 		} else if (this.oldsp) {
 			this.sp = this.oldsp;
@@ -2557,6 +2561,7 @@ export class PokemonSprite extends Sprite {
 		let sp = Dex.getSpriteData(pokemon, this.isFrontSprite, {
 			gen: this.scene.gen,
 			mod: this.scene.mod,
+			dex: this.scene.battle.dex,
 		});
 		let oldsp = this.sp;
 		if (isPermanent) {
@@ -2566,6 +2571,7 @@ export class PokemonSprite extends Sprite {
 					gen: this.scene.gen,
 					mod: this.scene.mod,
 					dynamax: false,
+					dex: this.scene.battle.dex,
 				});
 			} else {
 				this.oldsp = null;

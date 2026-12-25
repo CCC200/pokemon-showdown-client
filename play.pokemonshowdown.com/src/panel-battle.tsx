@@ -797,7 +797,7 @@ class BattlePanel extends PSRoomPanel<BattleRoom> {
 			aria-disabled={props.disabled}
 			style={props.disabled === 'fade' ? 'opacity: 0.5' : ''} data-tooltip={props.tooltip}
 		>
-			{PSIcon({ pokemon })}
+			{PSIcon({ pokemon, dex: this.props.room.battle?.dex })}
 			{pokemon.name}
 			{
 				!props.noHPBar && !pokemon.fainted &&

@@ -1137,15 +1137,20 @@ Storage.packedTeamNames = function (buf) {
 	return team;
 };
 
-Storage.packedTeamIcons = function (buf) {
+Storage.packedTeamIcons = function (buf, dex) {
 	if (!buf) return '<em>(empty team)</em>';
 
 	return this.packedTeamNames(buf).map(function (species) {
-		return '<span class="picon" style="' + Dex.getPokemonIcon(species) + '"><span style="font-size:0px">' + toID(species) + '</span></span>';
+		return '<span class="picon" style="' + Dex.getPokemonIcon(species, false, dex) + '"><span style="font-size:0px">' + toID(species) + '</span></span>';
 	}).join('');
 };
 
 Storage.getTeamIcons = function (team) {
+	var dex = Dex;
+	if (team.format) {
+		var format = Dex.formats.get(team.format);
+		if (format && format.mod && format.mod !== 'gen' + format.gen) dex = Dex.mod(format.mod);
+	}
 	if (team.iconCache === '!') {
 		// an icon cache of '!' means that not only are the icons not cached,
 		// but the packed team isn't guaranteed to be updated to the latest
@@ -1157,12 +1162,12 @@ Storage.getTeamIcons = function (team) {
 		// a packed team.
 		team.team = Storage.packTeam(Storage.activeSetList);
 		if ('teambuilder' in app.rooms) {
-			return Storage.packedTeamIcons(team.team);
+			return Storage.packedTeamIcons(team.team, dex);
 		}
 		Storage.activeSetList = null;
-		team.iconCache = Storage.packedTeamIcons(team.team);
+		team.iconCache = Storage.packedTeamIcons(team.team, dex);
 	} else if (!team.iconCache) {
-		team.iconCache = Storage.packedTeamIcons(team.team);
+		team.iconCache = Storage.packedTeamIcons(team.team, dex);
 	}
 	return team.iconCache;
 };

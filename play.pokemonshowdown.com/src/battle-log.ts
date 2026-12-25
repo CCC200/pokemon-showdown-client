@@ -15,7 +15,7 @@
 
 import type { Battle } from './battle.ts';
 import type { BattleScene } from './battle-animations.ts';
-import { Dex, TL, toID, toRoomid, toUserid, type ID } from './battle-dex.ts';
+import { Dex, TL, toID, toRoomid, toUserid, type ID, type ModdedDex } from './battle-dex.ts';
 import { Teams } from './battle-teams.ts';
 import { BattleTextParser, type Args, type KWArgs } from './battle-text-parser.ts';
 import { Net } from './utils.ts';
@@ -260,7 +260,7 @@ export class BattleLog {
 			break;
 
 		case 'chatmsg-raw': case 'raw': case 'html':
-			divHTML = BattleLog.sanitizeHTML(args[1]);
+			divHTML = BattleLog.sanitizeHTML(args[1], battle?.dex);
 			break;
 
 		case 'uhtml': case 'uhtmlchange':
@@ -360,10 +360,11 @@ export class BattleLog {
 				let buf = Teams.export([set], battle.dex).replace(/\n/g, '<br />');
 				if (set.name && set.name !== set.species) {
 					buf = buf.replace(set.name, BattleLog.sanitizeHTML(
-						`<span class="picon" style="${Dex.getPokemonIcon(set.species)}"></span><br />${set.name}`));
+						`<span class="picon" style="${Dex.getPokemonIcon(set.species, false, battle.dex)}"></span><br />${set.name}`,
+						battle.dex));
 				} else {
 					buf = buf.replace(set.species,
-						`<span class="picon" style="${Dex.getPokemonIcon(set.species)}"></span><br />${set.species}`);
+						`<span class="picon" style="${Dex.getPokemonIcon(set.species, false, battle.dex)}"></span><br />${set.species}`);
 				}
 				if (set.item) {
 					buf = buf.replace(set.item, `${set.item} <span class="itemicon" style="${Dex.getItemIcon(set.item)}"></span>`);
@@ -1039,9 +1040,10 @@ export class BattleLog {
 				}
 			}
 		}
+		const dex = this.scene?.battle?.dex;
 		if (htmlSrc && elements.length && !forceAdd) {
 			for (const element of elements) {
-				element.innerHTML = BattleLog.sanitizeHTML(htmlSrc);
+				element.innerHTML = BattleLog.sanitizeHTML(htmlSrc, dex);
 			}
 			this.updateScroll();
 			return;
@@ -1051,9 +1053,9 @@ export class BattleLog {
 		}
 		if (!htmlSrc) return;
 		if (forceAdd) {
-			this.addDiv('notice uhtml-' + id, BattleLog.sanitizeHTML(htmlSrc));
+			this.addDiv('notice uhtml-' + id, BattleLog.sanitizeHTML(htmlSrc, dex));
 		} else {
-			this.prependDiv('notice uhtml-' + id, BattleLog.sanitizeHTML(htmlSrc));
+			this.prependDiv('notice uhtml-' + id, BattleLog.sanitizeHTML(htmlSrc, dex));
 		}
 	}
 	hideChatFrom(userid: ID, showRevealButton = true, lineCount = 0) {
@@ -1350,17 +1352,19 @@ export class BattleLog {
 			return ['chat', BattleLog.parseMessage(target), true];
 		case 'error':
 			return ['chat message-error', formatText(target, true)];
-		case 'html':
+		case 'html': {
+			const dex = this.scene?.battle?.dex;
 			if (!userid) {
 				return [
 					'chat' + hlClass,
-					`${timestamp}<em>${BattleLog.sanitizeHTML(target)}</em>`,
+					`${timestamp}<em>${BattleLog.sanitizeHTML(target, dex)}</em>`,
 				];
 			}
 			return [
 				'chat chatmessage-' + userid + hlClass + mineClass,
-				`${timestamp}<strong${colorStyle}>${clickableName}:</strong> <em>${BattleLog.sanitizeHTML(target)}</em>`,
+				`${timestamp}<strong${colorStyle}>${clickableName}:</strong> <em>${BattleLog.sanitizeHTML(target, dex)}</em>`,
 			];
+		}
 		case 'uhtml':
 		case 'uhtmlchange':
 			let parts = target.split(',');
@@ -1368,11 +1372,11 @@ export class BattleLog {
 			this.changeUhtml(parts[0], htmlSrc, cmd === 'uhtml');
 			return ['', ''];
 		case 'raw':
-			return ['chat', BattleLog.sanitizeHTML(target), true];
+			return ['chat', BattleLog.sanitizeHTML(target, this.scene?.battle?.dex), true];
 		case 'nonotify':
-			return ['chat', BattleLog.sanitizeHTML(target), true];
+			return ['chat', BattleLog.sanitizeHTML(target, this.scene?.battle?.dex), true];
 		case 'subtlenotify':
-			return ['chat', BattleLog.sanitizeHTML(target), 'subtle'];
+			return ['chat', BattleLog.sanitizeHTML(target, this.scene?.battle?.dex), 'subtle'];
 		default:
 			// Not a command or unsupported. Parsed as a normal chat message.
 			if (!userid) {
@@ -1435,6 +1439,7 @@ export class BattleLog {
 	static players: any[] = [];
 	static ytLoading: Promise<void> | null = null;
 	static tagPolicy: ((tagName: string, attribs: string[]) => any) | null = null;
+	static currentSanitizeDex: ModdedDex | null = null;
 	static initSanitizeHTML() {
 		if (this.tagPolicy) return;
 		if (!('html4' in window)) {
@@ -1651,7 +1656,7 @@ export class BattleLog {
 
 					if (iconType === 'pokemon') {
 						setAttrib('class', 'picon' + (className ? ' ' + className : ''));
-						unsanitizedStyle = Dex.getPokemonIcon(iconValue);
+						unsanitizedStyle = Dex.getPokemonIcon(iconValue, false, BattleLog.currentSanitizeDex || Dex);
 					} else if (iconType === 'item') {
 						setAttrib('class', 'itemicon' + (className ? ' ' + className : ''));
 						unsanitizedStyle = Dex.getItemIcon(iconValue);
@@ -1709,10 +1714,11 @@ export class BattleLog {
 		}
 		return '<time>' + BattleLog.escapeHTML(formattedTime) + '</time>';
 	}
-	static sanitizeHTML(input: string) {
+	static sanitizeHTML(input: string, dex?: ModdedDex) {
 		if (typeof input !== 'string') return '';
 
 		this.initSanitizeHTML();
+		this.currentSanitizeDex = dex || null;
 
 		input = input.replace(/<username([^>]*)>([^<]*)<\/username>/gi, (match, attrs, username) => {
 			if (/\bname\s*=\s*"/.test(attrs)) return match;
@@ -1723,6 +1729,7 @@ export class BattleLog {
 		// Our custom element support happens in `tagPolicy`, which is set
 		// up in `initSanitizeHTML` above.
 		const sanitized = html.sanitizeWithPolicy(input, this.tagPolicy) as string;
+		this.currentSanitizeDex = null;
 
 		// <time> parsing requires ISO 8601 time. While more time formats are
 		// supported by most JavaScript implementations, it isn't required, and

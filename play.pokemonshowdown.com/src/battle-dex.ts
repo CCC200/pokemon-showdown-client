@@ -323,11 +323,20 @@ export interface SpriteData {
 	shiny?: boolean;
 }
 
+export interface ModSpriteManifest {
+	front?: Record<string, 1>;
+	'front-shiny'?: Record<string, 1>;
+	back?: Record<string, 1>;
+	'back-shiny'?: Record<string, 1>;
+	icons?: Record<string, 1>;
+}
+
 export interface TeambuilderSpriteData {
 	x: number;
 	y: number;
 	h?: number;
 	spriteDir: string;
+	shinySpriteDir?: string;
 	spriteid: string;
 	shiny?: boolean;
 	pixelated?: boolean;
@@ -340,7 +349,10 @@ export const Dex = new class implements ModdedDex {
 	readonly Species = Species;
 
 	readonly gen = 9;
+	/** Gen used for battle graphics (sprites, backgrounds, scaling) */
+	readonly graphicsGen = 9;
 	readonly modid = 'gen9' as ID;
+	readonly sprites: ModSpriteManifest | null = null;
 	readonly cache = null!;
 
 	readonly REGULAR = 0;
@@ -653,6 +665,7 @@ export const Dex = new class implements ModdedDex {
 						baseForme: "",
 						otherFormes: null,
 						cosmeticFormes: null,
+						isCosmeticForme: true,
 					};
 				}
 				if (!data) data = { exists: false };
@@ -682,6 +695,7 @@ export const Dex = new class implements ModdedDex {
 							baseForme: "",
 							baseSpecies: species.name,
 							otherFormes: null,
+							isCosmeticForme: true,
 						});
 						window.BattlePokedexAltForms[formid] = species;
 						break;
@@ -794,8 +808,10 @@ export const Dex = new class implements ModdedDex {
 		noScale?: boolean,
 		mod?: string,
 		dynamax?: boolean,
+		dex?: ModdedDex,
 	} = { gen: 6 }) {
-		const mechanicsGen = options.gen || 6;
+		const dex = options.dex || Dex;
+		const mechanicsGen = options.gen || dex.graphicsGen || 6;
 		let isDynamax = !!options.dynamax;
 		if (pokemon instanceof Pokemon) {
 			if (pokemon.volatiles.transform) {
@@ -815,7 +831,7 @@ export const Dex = new class implements ModdedDex {
 			}
 			pokemon = pokemon.getSpeciesForme() + (isGigantamax ? '-Gmax' : '');
 		}
-		const species = Dex.species.get(pokemon);
+		const species = typeof pokemon === 'string' ? dex.species.get(pokemon) : Dex.species.get(pokemon);
 		// Gmax sprites are already extremely large, so we don't need to double.
 		if (species.name.endsWith('-Gmax')) isDynamax = false;
 		let spriteData = {
@@ -888,8 +904,41 @@ export const Dex = new class implements ModdedDex {
 
 		if (options.shiny && mechanicsGen > 1) dir += '-shiny';
 
+		// Mod sprites (client-hosted), falling back to official sprites if absent.
+		let customSprite = false;
+		const modSprites = dex.sprites;
+		if (modSprites) {
+			const facingDirs = isFront ? ['front', 'front-shiny'] : ['back', 'back-shiny'];
+			const dirOrder = options.shiny && mechanicsGen > 1 ? [facingDirs[1], facingDirs[0]] : [facingDirs[0]];
+			const keys = [name, species.id, toID(species.name)];
+			const genderSuffix = options.gender === 'F' ? '-f' : '';
+			for (const dirName of dirOrder) {
+				const manifest = modSprites[dirName as keyof ModSpriteManifest];
+				if (!manifest) continue;
+				let customKey = '';
+				for (const key of keys) {
+					if (!key) continue;
+					if (genderSuffix && manifest[key + genderSuffix]) {
+						customKey = key + genderSuffix;
+						break;
+					}
+					if (manifest[key]) {
+						customKey = key;
+						break;
+					}
+				}
+				if (!customKey) continue;
+				spriteData.url = `${Dex.resourcePrefix}sprites/${dex.modid}/${dirName}/${customKey}.png`;
+				spriteData.gen = graphicsGen;
+				spriteData.pixelated = true;
+				spriteData.y = 0;
+				customSprite = true;
+				break;
+			}
+		}
+
 		// April Fool's 2014
-		if (Dex.afdMode || options.afd) {
+		if (!customSprite && (Dex.afdMode || options.afd)) {
 			// Explicit false check above means AFD will be off if the user disables it - no matter what
 			dir = 'afd' + dir;
 			spriteData.url += dir + '/' + name + '.png';
@@ -913,41 +962,44 @@ export const Dex = new class implements ModdedDex {
 			spriteData.cryurl += '.mp3';
 		}
 
-		let animatedSprite = false;
-		if (!Dex.prefs('noanim') && !Dex.prefs('nogif') && spriteData.gen >= 5) {
-			const animationArray: [AnyObject, string][] = [];
-			if (baseDir === '' && window.BattlePokemonSprites) {
-				animationArray.push([BattlePokemonSprites[speciesid], '']);
+		if (!customSprite) {
+			let animatedSprite = false;
+			// Don't use modern animated sprites if an old graphics gen is forced.
+			if (!Dex.prefs('noanim') && !Dex.prefs('nogif') && spriteData.gen >= 5 && graphicsGen >= 5) {
+				const animationArray: [AnyObject, string][] = [];
+				if (baseDir === '' && window.BattlePokemonSprites) {
+					animationArray.push([BattlePokemonSprites[speciesid], '']);
+				}
+				if (window.BattlePokemonSpritesBW) {
+					animationArray.push([BattlePokemonSpritesBW[speciesid], 'gen5']);
+				}
+				for (const [animationData, animDir] of animationArray) {
+					if (!animationData) continue;
+					if (animationData[facing + 'f'] && options.gender === 'F') facing += 'f';
+					if (!animationData[facing]) continue;
+					if (facing.endsWith('f')) name += '-f';
+					if (spriteData.gen >= 6) spriteData.pixelated = false;
+					dir = animDir + 'ani' + dir;
+					spriteData.w = animationData[facing].w;
+					spriteData.h = animationData[facing].h;
+					spriteData.url += dir + '/' + name + '.gif';
+					animatedSprite = true;
+					break;
+				}
 			}
-			if (window.BattlePokemonSpritesBW) {
-				animationArray.push([BattlePokemonSpritesBW[speciesid], 'gen5']);
-			}
-			for (const [animationData, animDir] of animationArray) {
-				if (!animationData) continue;
-				if (animationData[facing + 'f'] && options.gender === 'F') facing += 'f';
-				if (!animationData[facing]) continue;
-				if (facing.endsWith('f')) name += '-f';
-				if (spriteData.gen >= 6) spriteData.pixelated = false;
-				dir = animDir + 'ani' + dir;
-				spriteData.w = animationData[facing].w;
-				spriteData.h = animationData[facing].h;
-				spriteData.url += dir + '/' + name + '.gif';
-				animatedSprite = true;
-				break;
-			}
-		}
-		if (!animatedSprite) {
-			// There is no entry or enough data in pokedex-mini.js
-			// Handle these in case-by-case basis; either using BW sprites or matching the played gen.
-			dir = (baseDir || 'gen5') + dir;
+			if (!animatedSprite) {
+				// There is no entry or enough data in pokedex-mini.js
+				// Handle these in case-by-case basis; either using BW sprites or matching the played gen.
+				dir = (baseDir || 'gen5') + dir;
 
-			// Gender differences don't exist prior to Gen 4,
-			// so there are no sprites for it
-			if (spriteData.gen >= 4 && miscData['frontf'] && options.gender === 'F') {
-				name += '-f';
-			}
+				// Gender differences don't exist prior to Gen 4,
+				// so there are no sprites for it
+				if (spriteData.gen >= 4 && miscData['frontf'] && options.gender === 'F') {
+					name += '-f';
+				}
 
-			spriteData.url += dir + '/' + name + '.png';
+				spriteData.url += dir + '/' + name + '.png';
+			}
 		}
 
 		if (!options.noScale) {
@@ -1005,7 +1057,9 @@ export const Dex = new class implements ModdedDex {
 		return num;
 	}
 
-	getPokemonIcon(pokemon: string | Pokemon | ServerPokemon | Dex.PokemonSet | null, facingLeft?: boolean) {
+	getPokemonIcon(
+		pokemon: string | Pokemon | ServerPokemon | Dex.PokemonSet | null, facingLeft?: boolean, dex: ModdedDex = Dex
+	) {
 		if (pokemon === 'pokeball') {
 			return `background:transparent url(${Dex.resourcePrefix}sprites/pokemonicons-pokeball-sheet.png) no-repeat scroll -0px 4px`;
 		} else if (pokemon === 'pokeball-statused') {
@@ -1027,19 +1081,35 @@ export const Dex = new class implements ModdedDex {
 			// @ts-expect-error safe, but too lazy to cast
 			id = toID(pokemon.volatiles.formechange[1]);
 		}
+		const fainted = ((pokemon as Pokemon | ServerPokemon)?.fainted ?
+			`;opacity:.3;filter:grayscale(100%) brightness(.5)` : ``);
+
+		// Mod icons (client-hosted)
+		const modIcons = dex.sprites?.icons;
+		if (modIcons) {
+			let iconKey = '';
+			if (modIcons[id]) {
+				iconKey = id;
+			} else {
+				const spriteid = dex.species.get(id).spriteid;
+				if (spriteid && modIcons[spriteid]) iconKey = spriteid;
+			}
+			if (iconKey) {
+				return `background:transparent url(${Dex.resourcePrefix}sprites/${dex.modid}/icons/${iconKey}.png) no-repeat scroll 0px 0px${fainted}`;
+			}
+		}
+
 		let num = this.getPokemonIconNum(id, pokemon?.gender === 'F', facingLeft);
 
 		let top = Math.floor(num / 12) * 30;
 		let left = (num % 12) * 40;
-		let fainted = ((pokemon as Pokemon | ServerPokemon)?.fainted ?
-			`;opacity:.3;filter:grayscale(100%) brightness(.5)` : ``);
 		return `background:transparent url(${Dex.resourcePrefix}sprites/pokemonicons-sheet.png?v23) no-repeat scroll -${left}px -${top}px${fainted}`;
 	}
 
 	getTeambuilderSpriteData(pokemon: any, dex: ModdedDex = Dex): TeambuilderSpriteData {
-		let gen = dex.gen;
+		let gen = dex.graphicsGen;
 		let id = toID(pokemon.species || pokemon);
-		let species = Dex.species.get(id);
+		let species = dex.species.get(id);
 		let spriteid: string;
 		if (typeof pokemon === 'string') {
 			spriteid = species.spriteid || id;
@@ -1050,6 +1120,33 @@ export const Dex = new class implements ModdedDex {
 			}
 		}
 		if (species.exists === false) return { spriteDir: 'sprites/gen5', spriteid: '0', x: 10, y: 5, pixelated: true };
+
+		// Mod sprites (client-hosted), falling back to official sprites if absent.
+		const modSprites = dex.sprites;
+		if (modSprites?.front || modSprites?.['front-shiny']) {
+			const keys = [spriteid, species.id, toID(species.name)];
+			let spriteKey = '';
+			for (const key of keys) {
+				if (key && (modSprites.front?.[key] || modSprites['front-shiny']?.[key])) {
+					spriteKey = key;
+					break;
+				}
+			}
+			if (spriteKey) {
+				const hasNormal = !!modSprites.front?.[spriteKey];
+				const hasShiny = !!modSprites['front-shiny']?.[spriteKey];
+				return {
+					spriteid: spriteKey,
+					spriteDir: `sprites/${dex.modid}/${hasNormal ? 'front' : 'front-shiny'}`,
+					shinySpriteDir: `sprites/${dex.modid}/${hasShiny ? 'front-shiny' : 'front'}`,
+					shiny: !!pokemon.shiny,
+					pixelated: true,
+					x: 10,
+					y: 5,
+				};
+			}
+		}
+
 		if (Dex.afdMode) {
 			return {
 				spriteid,
@@ -1115,9 +1212,9 @@ export const Dex = new class implements ModdedDex {
 	getTeambuilderSprite(pokemon: any, dex?: ModdedDex, xOffset = 0, yOffset = 0) {
 		if (!pokemon) return '';
 		const data = this.getTeambuilderSpriteData(pokemon, dex);
-		const shiny = (data.shiny ? '-shiny' : '');
+		const spriteDir = data.shiny ? (data.shinySpriteDir || `${data.spriteDir}-shiny`) : data.spriteDir;
 		const resize = (data.h ? `background-size:${data.h}px` : '');
-		return `background-image:url(${Dex.resourcePrefix}${data.spriteDir}${shiny}/${data.spriteid}.png);background-position:${data.x + xOffset}px ${data.y + yOffset}px;background-repeat:no-repeat;${resize}`;
+		return `background-image:url(${Dex.resourcePrefix}${spriteDir}/${data.spriteid}.png);background-position:${data.x + xOffset}px ${data.y + yOffset}px;background-repeat:no-repeat;${resize}`;
 	}
 
 	getItemIcon(item: any) {
@@ -1179,7 +1276,10 @@ function applyModDataOverride(data: any, override: any): any {
 
 export class ModdedDex {
 	readonly gen: number;
+	/** Gen used for battle graphics (sprites, backgrounds, scaling) */
+	readonly graphicsGen: number;
 	readonly modid: ID;
+	readonly sprites: ModSpriteManifest | null = null;
 	readonly cache = {
 		Moves: {} as { [k: string]: Move },
 		Items: {} as { [k: string]: Item },
@@ -1195,6 +1295,8 @@ export class ModdedDex {
 		if (this.modid === 'champions') gen = 9;
 		if (!gen) throw new Error("Unsupported modid");
 		this.gen = gen;
+		this.graphicsGen = table?.graphicsGen ?? table?.teambuilderConfig?.graphicsGen ?? gen;
+		this.sprites = table?.sprites ?? null;
 	}
 	text: ClientDexText = {
 		getLanguage: () => Dex.text.getLanguage(),
@@ -1331,6 +1433,30 @@ export class ModdedDex {
 				data.tier = this.species.get(data.baseSpecies).tier;
 			}
 			if (data.gen > this.gen) data.tier = 'Illegal';
+
+			// Cosmetic formes inherit everything from their base species.
+			if (data.isCosmeticForme && data.baseSpecies && toID(data.baseSpecies) !== id) {
+				const baseSpeciesData = this.species.get(data.baseSpecies);
+				if (baseSpeciesData.exists) {
+					const forme = data.forme || (
+						data.name?.startsWith(baseSpeciesData.baseSpecies + '-') ?
+							data.name.slice(baseSpeciesData.baseSpecies.length + 1) : ''
+					);
+					data = {
+						...baseSpeciesData,
+						...data,
+						name: data.name || `${baseSpeciesData.baseSpecies}-${forme}`,
+						baseSpecies: baseSpeciesData.baseSpecies,
+						forme,
+						baseForme: '',
+						otherFormes: null,
+						cosmeticFormes: null,
+						formeOrder: null,
+						spriteid: '',
+						isCosmeticForme: true,
+					};
+				}
+			}
 			data.nfe = data.id === 'dipplin' || !!data.evos?.some((evo: string) => {
 				const evoSpecies = this.species.get(evo);
 				return !evoSpecies.isNonstandard || evoSpecies.isNonstandard === data.isNonstandard ||

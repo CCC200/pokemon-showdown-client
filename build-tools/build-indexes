@@ -1374,6 +1374,33 @@ process.stdout.write("Building `data/teambuilder-tables.js`... ");
 		BattleTeambuilderTable[mod] ||= {};
 		BattleTeambuilderTable[mod].gen = modDex.gen;
 
+		const teambuilderConfig = modData.Scripts?.teambuilderConfig;
+		if (teambuilderConfig) {
+			BattleTeambuilderTable[mod].teambuilderConfig = teambuilderConfig;
+			if (typeof teambuilderConfig.graphicsGen === 'number') {
+				BattleTeambuilderTable[mod].graphicsGen = teambuilderConfig.graphicsGen;
+			}
+		}
+
+		// Client-hosted mod sprites, for `getSpriteData`/`getPokemonIcon`/
+		// `getTeambuilderSpriteData` lookups and fallback to official sprites.
+		const sprites = {};
+		for (const dirName of ['front', 'front-shiny', 'back', 'back-shiny', 'icons']) {
+			let files;
+			try {
+				files = fs.readdirSync(`play.pokemonshowdown.com/sprites/${mod}/${dirName}`);
+			} catch {
+				continue;
+			}
+			const manifest = {};
+			for (const file of files) {
+				if (!file.endsWith('.png')) continue;
+				manifest[file.slice(0, -4)] = 1;
+			}
+			if (Object.keys(manifest).length) sprites[dirName] = manifest;
+		}
+		if (Object.keys(sprites).length) BattleTeambuilderTable[mod].sprites = sprites;
+
 		const overrideSpeciesData = {};
 		BattleTeambuilderTable[mod].overrideSpeciesData = overrideSpeciesData;
 		const hasOverrideTier = !!BattleTeambuilderTable[mod].overrideTier;
@@ -1449,7 +1476,7 @@ process.stdout.write("Building `data/teambuilder-tables.js`... ");
 					if ([
 						'Aegislash', 'Castform', 'Cherrim', 'Cramorant', 'Eiscue', 'Meloetta', 'Mimikyu', 'Minior', 'Morpeko', 'Ramnarok', 'Wishiwashi',
 					].includes(species.baseSpecies) || species.forme.includes('Totem') || species.forme.includes('Zen') ||
-						(species.baseSpecies === 'Ogerpon' && species.forme.includes('Tera')) || species.isCosmeticForme) {
+					(species.baseSpecies === 'Ogerpon' && species.forme.includes('Tera')) || species.isCosmeticForme) {
 						continue;
 					}
 				}

@@ -15,6 +15,12 @@ $sprites_whitelist = [
 	// gen 3+? too many sprites, not gonna make that easy on people
 	'/sprites/misc/' => '*.png',
 	'/sprites/types/' => '*.png',
+	'/sprites/polishedcrystal/' => '*.png',
+	'/sprites/polishedcrystal/front/' => '*.png',
+	'/sprites/polishedcrystal/front-shiny/' => '*.png',
+	'/sprites/polishedcrystal/back/' => '*.png',
+	'/sprites/polishedcrystal/back-shiny/' => '*.png',
+	'/sprites/polishedcrystal/icons/' => '*.png',
 	'/sprites/digimon/sprites/digimon/' => '*.png',
 	'/sprites/digimon/sprites/digimon-back/' => '*.png',
 	'/sprites/digimon/sprites/digimonani/' => '*.gif',

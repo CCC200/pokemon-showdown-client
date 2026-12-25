@@ -187,11 +187,13 @@ export function TeamBox(props: {
 	const team = props.team;
 	let contents;
 	if (team) {
+		const teamFormat = team.format ? Dex.formats.get(team.format) : null;
+		const teamDex = teamFormat?.mod ? Dex.mod(teamFormat.mod) : Dex;
 		team.iconCache ||= team.packedTeam ? (
 			Teams.unpackSpeciesOnly(team.packedTeam).map(
 				// can't use <PSIcon>, weird interaction with iconCache
 				// don't try this at home; I'm a trained professional
-				pokemon => PSIcon({ pokemon })
+				pokemon => PSIcon({ pokemon, dex: teamDex })
 			)
 		) : (
 			<em>{team.isBox ? TL`(empty box)` : TL`(empty team)`}</em>
