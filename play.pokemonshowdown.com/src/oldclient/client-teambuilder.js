@@ -3,6 +3,14 @@
 	// this is a useful global
 	var teams;
 
+	function getCosmeticFormes(species, dex) {
+		var cosmeticFormes = species.cosmeticFormes || dex.species.get(species.baseSpecies).cosmeticFormes;
+		if (!cosmeticFormes || !dex.allowedSpecies) return cosmeticFormes;
+		return cosmeticFormes.filter(function (forme) {
+			return !!dex.allowedSpecies[toID(forme)];
+		});
+	}
+
 	exports.TeambuilderRoom = exports.Room.extend({
 		type: 'teambuilder',
 		title: 'Teambuilder',
@@ -1328,7 +1336,8 @@
 
 			// icon
 			buf += '<div class="setcol setcol-icon">';
-			if (species.cosmeticFormes || this.curTeam.dex.species.get(species.baseSpecies).cosmeticFormes) {
+			var cosmeticFormes = getCosmeticFormes(species, this.curTeam.dex);
+			if (cosmeticFormes && cosmeticFormes.length) {
 				buf += '<div class="setcell-sprite changeform"><i class="fa fa-caret-down"></i></div>';
 			} else {
 				buf += '<div class="setcell-sprite"></div>';
@@ -3010,7 +3019,8 @@
 			}
 
 			buf += '</form>';
-			if (species.cosmeticFormes || this.curTeam.dex.species.get(species.baseSpecies).cosmeticFormes) {
+			var cosmeticFormes = getCosmeticFormes(species, this.curTeam.dex);
+			if (cosmeticFormes && cosmeticFormes.length) {
 				buf += '<button class="altform button">Change sprite</button>';
 			}
 
@@ -3801,7 +3811,7 @@
 			var dex = this.room.curTeam.dex;
 			var species = dex.species.get(this.curSet.species);
 			var baseid = toID(species.baseSpecies);
-			var cosmeticFormes = species.cosmeticFormes || dex.species.get(species.baseSpecies).cosmeticFormes || [];
+			var cosmeticFormes = getCosmeticFormes(species, dex) || [];
 			var forms = [baseid].concat(cosmeticFormes.map(toID));
 			var maxSpriteSize = 96;
 

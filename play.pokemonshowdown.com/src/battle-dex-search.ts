@@ -29,12 +29,25 @@ declare const BattleSearchIndex: [ID, SearchType, number?, number?][];
 declare const BattleSearchIndexOffset: any;
 declare const BattleTeambuilderTable: any;
 
+function isIdAvailable(dex: ModdedDex, type: SearchType, id: ID) {
+	switch (type) {
+	case 'pokemon':
+		return !dex.allowedSpecies || !!dex.allowedSpecies[id];
+	case 'item':
+		return !dex.allowedItems || !!dex.allowedItems[id];
+	case 'move':
+		return !dex.allowedMoves || !!dex.allowedMoves[id];
+	default:
+		return true;
+	}
+}
+
 interface ModSearchIndex {
 	index: [ID, SearchType, number?, number?][];
 	offset: any;
 }
 
-const modSearchIndexCache = new Map<string, ModSearchIndex>();
+const modSearchIndexCache: { [modid: string]: ModSearchIndex } = Object.create(null);
 
 function getSearchIndexOffset(id: ID, type: SearchType, dex: ModdedDex) {
 	let name = '';
@@ -51,23 +64,23 @@ function getSearchIndexOffset(id: ID, type: SearchType, dex: ModdedDex) {
 			j++;
 			nonAlnum++;
 		}
-		res += nonAlnum;
+		res += String(nonAlnum);
 	}
 	return nonAlnum ? res : '';
 }
 
-const modTableCache = new Map<string, { [id: string]: any }>();
+const modTableCache: { [cacheKey: string]: { [id: string]: any } } = Object.create(null);
 
 function getModdedSearchTable(
 	dex: ModdedDex, base: { [id: string]: any }, overrideKey: string
 ) {
 	if (/^gen\d+$/.test(dex.modid)) return base;
 	const cacheKey = `${dex.modid}:${overrideKey}`;
-	const cached = modTableCache.get(cacheKey);
+	const cached = modTableCache[cacheKey];
 	if (cached) return cached;
 	const overrides = window.BattleTeambuilderTable?.[dex.modid]?.[overrideKey];
 	if (!overrides) {
-		modTableCache.set(cacheKey, base);
+		modTableCache[cacheKey] = base;
 		return base;
 	}
 	const newIds: string[] = [];
@@ -75,13 +88,13 @@ function getModdedSearchTable(
 		if (overrides[id]?.__full) newIds.push(id);
 	}
 	if (!newIds.length) {
-		modTableCache.set(cacheKey, base);
+		modTableCache[cacheKey] = base;
 		return base;
 	}
 	const table = Object.create(null);
 	for (const id in base) table[id] = base[id];
 	for (const id of newIds) table[id] = overrides[id];
-	modTableCache.set(cacheKey, table);
+	modTableCache[cacheKey] = table;
 	return table;
 }
 
@@ -92,7 +105,7 @@ type ModSearchEntry =
 function addModSearchAliases(entries: ModSearchEntry[], id: ID, name: string, type: SearchType) {
 	const fullSplit = name.split(/ |-/).map(toID);
 	if (fullSplit.length < 2) return;
-	const fullAcronym = fullSplit.map(x => x.charAt(0)).join('') + fullSplit.at(-1)!.slice(1);
+	const fullAcronym = fullSplit.map(x => x.charAt(0)).join('') + fullSplit[fullSplit.length - 1].slice(1);
 	entries.push([fullAcronym as ID, type, id, 0]);
 	for (let i = 1; i < fullSplit.length; i++) {
 		entries.push([
@@ -104,7 +117,7 @@ function addModSearchAliases(entries: ModSearchEntry[], id: ID, name: string, ty
 	}
 	const spaceSplit = name.split(' ').map(toID);
 	if (spaceSplit.length !== fullSplit.length) {
-		const spaceAcronym = spaceSplit.map(x => x.charAt(0)).join('') + spaceSplit.at(-1)!.slice(1);
+		const spaceAcronym = spaceSplit.map(x => x.charAt(0)).join('') + spaceSplit[spaceSplit.length - 1].slice(1);
 		if (spaceAcronym !== fullAcronym) {
 			entries.push([spaceAcronym as ID, type, id, 0]);
 		}
@@ -115,21 +128,21 @@ function getModSearchIndex(dex: ModdedDex): ModSearchIndex {
 	if (/^gen\d+$/.test(dex.modid)) {
 		return { index: BattleSearchIndex, offset: BattleSearchIndexOffset };
 	}
-	const cached = modSearchIndexCache.get(dex.modid);
+	const cached = modSearchIndexCache[dex.modid];
 	if (cached) return cached;
 
 	const table = window.BattleTeambuilderTable?.[dex.modid];
 	if (!table) {
 		const result = { index: BattleSearchIndex, offset: BattleSearchIndexOffset };
-		modSearchIndexCache.set(dex.modid, result);
+		modSearchIndexCache[dex.modid] = result;
 		return result;
 	}
 
 	const newEntries: ModSearchEntry[] = [];
-	const seen = new Set<string>();
-	const basePlain = new Set<string>();
+	const seen: { [key: string]: true } = Object.create(null);
+	const basePlain: { [key: string]: true } = Object.create(null);
 	for (const entry of BattleSearchIndex) {
-		if (entry.length === 2) basePlain.add(`${entry[0]} ${entry[1]}`);
+		if (entry.length === 2) basePlain[`${entry[0]} ${entry[1]}`] = true;
 	}
 	const addEntries = (
 		overrides: any, type: SearchType, getName: (id: ID) => string
@@ -140,10 +153,10 @@ function getModSearchIndex(dex: ModdedDex): ModSearchIndex {
 			if (!override?.__full) continue;
 			const id = rawId as ID;
 			const key = `${id} ${type}`;
-			if (seen.has(key) || basePlain.has(key)) continue;
+			if (seen[key] || basePlain[key]) continue;
 			const name = getName(id);
 			if (!name) continue;
-			seen.add(key);
+			seen[key] = true;
 			newEntries.push([id, type]);
 			addModSearchAliases(newEntries, id, name, type);
 		}
@@ -155,7 +168,7 @@ function getModSearchIndex(dex: ModdedDex): ModSearchIndex {
 
 	if (!newEntries.length) {
 		const result = { index: BattleSearchIndex, offset: BattleSearchIndexOffset };
-		modSearchIndexCache.set(dex.modid, result);
+		modSearchIndexCache[dex.modid] = result;
 		return result;
 	}
 
@@ -178,17 +191,17 @@ function getModSearchIndex(dex: ModdedDex): ModSearchIndex {
 		entries.splice(insertAt, 0, entry);
 	}
 
-	const targetIndices = new Map<string, number>();
+	const targetIndices: { [key: string]: number } = Object.create(null);
 	for (let i = 0; i < entries.length; i++) {
 		const entry = entries[i];
 		if (entry.length === 2) {
 			const targetKey = `${entry[0]} ${entry[1]}`;
-			if (!targetIndices.has(targetKey)) targetIndices.set(targetKey, i);
+			if (!(targetKey in targetIndices)) targetIndices[targetKey] = i;
 		}
 	}
 	const index: [ID, SearchType, number?, number?][] = entries.map(entry => {
 		if (entry.length > 2) {
-			return [entry[0], entry[1], targetIndices.get(`${entry[2]} ${entry[1]}`) || 0, entry[3]];
+			return [entry[0], entry[1], targetIndices[`${entry[2]!} ${entry[1]}`] || 0, entry[3]];
 		}
 		return [entry[0], entry[1]];
 	});
@@ -197,7 +210,7 @@ function getModSearchIndex(dex: ModdedDex): ModSearchIndex {
 		return getSearchIndexOffset(entry[0], entry[1], dex);
 	});
 	const result = { index, offset };
-	modSearchIndexCache.set(dex.modid, result);
+	modSearchIndexCache[dex.modid] = result;
 	return result;
 }
 
@@ -682,6 +695,8 @@ export class DexSearch {
 				if (matchEnd) matchEnd += (searchIndexOffset[i][matchEnd - 1] || '0').charCodeAt(0) - 48;
 			}
 
+			if (!isIdAvailable(this.dex, type, id)) continue;
+
 			// some aliases are substrings
 			if (queryAlias === id && query !== id) continue;
 
@@ -765,6 +780,7 @@ export class DexSearch {
 				buf.push(['header', TL`${typeName}-type Pokémon`]);
 				for (let id in pokemonTable) {
 					if (!pokemonTable[id].types) continue;
+					if (!isIdAvailable(this.dex, 'pokemon', id as ID)) continue;
 					if (this.dex.species.get(id).types.includes(type)) {
 						(illegal && id in illegal ? illegalBuf : buf).push(['pokemon', id as ID]);
 					}
@@ -776,6 +792,7 @@ export class DexSearch {
 				buf.push(['header', TL`${abilityName} Pokémon`]);
 				for (let id in pokemonTable) {
 					if (!pokemonTable[id].abilities) continue;
+					if (!isIdAvailable(this.dex, 'pokemon', id as ID)) continue;
 					if (Dex.hasAbility(this.dex.species.get(id), ability)) {
 						(illegal && id in illegal ? illegalBuf : buf).push(['pokemon', id as ID]);
 					}
@@ -790,6 +807,7 @@ export class DexSearch {
 				const typeName = TL.type[type] || type;
 				buf.push(['header', TL`${typeName}-type moves`]);
 				for (let id in moveTable) {
+					if (!isIdAvailable(this.dex, 'move', id as ID)) continue;
 					if (moveTable[id].type === type) {
 						(illegal && id in illegal ? illegalBuf : buf).push(['move', id as ID]);
 					}
@@ -800,6 +818,7 @@ export class DexSearch {
 				const categoryName = TL.tag[fId] || category;
 				buf.push(['header', TL`${categoryName} moves`]);
 				for (let id in moveTable) {
+					if (!isIdAvailable(this.dex, 'move', id as ID)) continue;
 					if (moveTable[id].category === category) {
 						(illegal && id in illegal ? illegalBuf : buf).push(['move', id as ID]);
 					}
@@ -1041,6 +1060,7 @@ abstract class BattleTypedSearch<T extends SearchType> {
 			this.illegalReasons = {};
 
 			for (const id in this.getTable()) {
+				if (!this.isIdAllowed(id as ID)) continue;
 				if (!(id in legalityFilter)) {
 					this.baseIllegalResults.push([this.searchType, id as ID]);
 					this.illegalReasons[id] = 'Illegal';
@@ -1143,6 +1163,9 @@ abstract class BattleTypedSearch<T extends SearchType> {
 		default: return `gen${gen}`;
 		}
 	}
+	protected isIdAllowed(id: ID) {
+		return isIdAvailable(this.dex, this.searchType, id);
+	}
 	protected firstLearnsetid(speciesid: ID) {
 		const table = this.getLearnsetTable();
 		if (speciesid in table.learnsets) return speciesid;
@@ -1183,6 +1206,7 @@ abstract class BattleTypedSearch<T extends SearchType> {
 		return '' as ID;
 	}
 	protected canLearn(speciesid: ID, moveid: ID) {
+		if (!isIdAvailable(this.dex, 'move', moveid)) return false;
 		const move = this.dex.moves.get(moveid);
 		const isCustomMod = this.dex.modid !== `gen${this.dex.gen}`;
 		if (this.formatType?.includes('natdex') && move.isNonstandard &&
@@ -1225,6 +1249,7 @@ abstract class BattleTypedSearch<T extends SearchType> {
 		return false;
 	}
 	getTier(pokemon: Dex.Species) {
+		if (this.dex.allowedSpecies && !this.dex.allowedSpecies[pokemon.id]) return 'Illegal';
 		if (this.formatType === 'metronome') {
 			return pokemon.num >= 0 ? String(pokemon.num) : pokemon.tier;
 		}
@@ -1275,6 +1300,7 @@ class BattlePokemonSearch extends BattleTypedSearch<'pokemon'> {
 		const genHeader = (num: string) => TL`Generation ${num}`;
 		let results: SearchRow[] = [];
 		for (let id in this.getTable()) {
+			if (!this.isIdAllowed(id as ID)) continue;
 			switch (id) {
 			case 'bulbasaur':
 				results.push(['header', genHeader('1')]);
@@ -1363,6 +1389,7 @@ class BattlePokemonSearch extends BattleTypedSearch<'pokemon'> {
 			table.tiers = null;
 		}
 		let tierSet: SearchRow[] = table.tierSet;
+		tierSet = tierSet.filter(([rowType, id]) => rowType !== 'pokemon' || this.isIdAllowed(id));
 		let slices: { [k: string]: number } = table.formatSlices;
 		if (
 			format === 'ubers' || format === 'uber' || format === 'ubersuu' ||
@@ -1676,7 +1703,7 @@ class BattleItemSearch extends BattleTypedSearch<'item'> {
 			});
 			table.items = null;
 		}
-		return table.itemSet;
+		return table.itemSet.filter((row: SearchRow) => row[0] !== 'item' || this.isIdAllowed(row[1]));
 	}
 	getBaseResults(): SearchRow[] {
 		if (!this.species) return this.getDefaultResults();
@@ -1715,7 +1742,8 @@ class BattleItemSearch extends BattleTypedSearch<'item'> {
 	}
 	override defaultFilter(results: SearchRow[]) {
 		if (this.species && !this.dex.species.get(this.species).nfe) {
-			results.splice(results.findIndex(row => row[1] === 'eviolite'), 1);
+			const evioliteIndex = results.findIndex(row => row[1] === 'eviolite');
+			if (evioliteIndex >= 0) results.splice(evioliteIndex, 1);
 			return results;
 		}
 		return results;
@@ -1737,6 +1765,7 @@ class BattleMoveSearch extends BattleTypedSearch<'move'> {
 		let results: SearchRow[] = [];
 		results.push(['header', TL`Moves`]);
 		for (let id in this.getTable()) {
+			if (!this.isIdAllowed(id as ID)) continue;
 			switch (id) {
 			case 'paleowave':
 				results.push(['header', TL`CAP moves`]);
@@ -2177,6 +2206,10 @@ class BattleMoveSearch extends BattleTypedSearch<'move'> {
 			}
 		}
 
+		if (this.dex.allowedMoves) {
+			moves = moves.filter(moveid => this.isIdAllowed(moveid as ID));
+			sketchMoves = sketchMoves.filter(moveid => this.isIdAllowed(moveid as ID));
+		}
 		moves.sort();
 		sketchMoves.sort();
 

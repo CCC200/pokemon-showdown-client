@@ -19,6 +19,49 @@ describe('Polished Crystal mod data', () => {
 		assert.equal(dex.graphicsGen, 2);
 	});
 
+	it('loads allowlists of only explicitly defined mod data', () => {
+		const table = window.BattleTeambuilderTable.polishedcrystal;
+		assert.equal(typeof dex.allowedSpecies, 'object');
+		assert.equal(typeof dex.allowedItems, 'object');
+		assert.equal(typeof dex.allowedMoves, 'object');
+		assert.equal(Dex.allowedSpecies, null);
+		assert.equal(Dex.allowedItems, null);
+		assert.equal(Dex.allowedMoves, null);
+
+		assert.deepEqual(Object.keys(dex.allowedSpecies).sort(), [...table.allowedSpecies].sort());
+		assert.deepEqual(Object.keys(dex.allowedItems).sort(), [...table.allowedItems].sort());
+		assert.deepEqual(Object.keys(dex.allowedMoves).sort(), [...table.allowedMoves].sort());
+
+		assert.ok(dex.allowedSpecies.arbok);
+		assert.ok(dex.allowedSpecies.arbokkanto);
+		assert.ok(!dex.allowedSpecies.treecko);
+
+		assert.ok(dex.allowedItems.leftovers);
+		assert.ok(dex.allowedItems.armorsuit);
+		assert.ok(!dex.allowedItems.potion);
+
+		assert.ok(dex.allowedMoves.tackle);
+		assert.ok(dex.allowedMoves.hiddenpowerfairy);
+		assert.ok(dex.allowedMoves.highjumpkick);
+		assert.ok(!dex.allowedMoves.accelerock);
+		assert.ok(!dex.allowedMoves.teatime);
+	});
+
+	it('filters generated teambuilder tiers, items, and learnsets', () => {
+		const table = window.BattleTeambuilderTable.polishedcrystal;
+		assert.ok(table.tiers.includes('arbok'));
+		assert.ok(!table.tiers.includes('treecko'));
+		assert.ok(table.items.includes('leftovers'));
+		assert.ok(!table.items.includes('potion'));
+
+		const learnset = table.learnsets.arbok;
+		assert.ok(learnset);
+		assert.ok(Object.keys(learnset).length > 0);
+		for (const moveid of Object.keys(learnset)) {
+			assert.ok(dex.allowedMoves[moveid], `learnset contains disallowed move ${moveid}`);
+		}
+	});
+
 	it('resolves cosmetic formes with inherited base data', () => {
 		const arbokKanto = dex.species.get('Arbok-Kanto');
 		assert.equal(arbokKanto.exists, true);

@@ -4221,7 +4221,9 @@ class DetailsForm extends preact.Component<{
 				</p>}
 				{(() => {
 					// Cosmetic formes don't list their own cosmeticFormes, so fall back to the base species'.
-					const cosmeticFormes = species.cosmeticFormes || editor.dex.species.get(species.baseSpecies).cosmeticFormes;
+					const allowedSpecies = editor.dex.allowedSpecies;
+					const cosmeticFormes = (species.cosmeticFormes || editor.dex.species.get(species.baseSpecies).cosmeticFormes)
+						?.filter(forme => !allowedSpecies || !!allowedSpecies[toID(forme)]);
 					if (!cosmeticFormes?.length) return null;
 					const baseId = toID(species.baseSpecies);
 					const forms = [baseId, ...cosmeticFormes.map(toID)];

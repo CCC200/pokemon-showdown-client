@@ -344,6 +344,8 @@ export interface TeambuilderSpriteData {
 	local?: boolean;
 }
 
+type AllowedIds = { [id: string]: true };
+
 export const Dex = new class implements ModdedDex {
 	readonly Ability = Ability;
 	readonly Item = Item;
@@ -355,6 +357,9 @@ export const Dex = new class implements ModdedDex {
 	readonly graphicsGen = 9;
 	readonly modid = 'gen9' as ID;
 	readonly sprites: ModSpriteManifest | null = null;
+	readonly allowedSpecies: AllowedIds | null = null;
+	readonly allowedItems: AllowedIds | null = null;
+	readonly allowedMoves: AllowedIds | null = null;
 	readonly cache = null!;
 
 	readonly REGULAR = 0;
@@ -1281,12 +1286,22 @@ function applyModDataOverride(data: any, override: any): any {
 	return Object.assign(data, override);
 }
 
+function toAllowedIds(ids: any): AllowedIds | null {
+	if (!Array.isArray(ids)) return null;
+	const allowed: AllowedIds = Object.create(null);
+	for (const id of ids) allowed[id] = true;
+	return allowed;
+}
+
 export class ModdedDex {
 	readonly gen: number;
 	/** Gen used for battle graphics (sprites, backgrounds, scaling) */
 	readonly graphicsGen: number;
 	readonly modid: ID;
 	readonly sprites: ModSpriteManifest | null = null;
+	readonly allowedSpecies: AllowedIds | null = null;
+	readonly allowedItems: AllowedIds | null = null;
+	readonly allowedMoves: AllowedIds | null = null;
 	readonly cache = {
 		Moves: {} as { [k: string]: Move },
 		Items: {} as { [k: string]: Item },
@@ -1304,6 +1319,9 @@ export class ModdedDex {
 		this.gen = gen;
 		this.graphicsGen = table?.graphicsGen ?? table?.teambuilderConfig?.graphicsGen ?? gen;
 		this.sprites = table?.sprites ?? null;
+		this.allowedSpecies = toAllowedIds(table?.allowedSpecies);
+		this.allowedItems = toAllowedIds(table?.allowedItems);
+		this.allowedMoves = toAllowedIds(table?.allowedMoves);
 	}
 	text: ClientDexText = {
 		getLanguage: () => Dex.text.getLanguage(),

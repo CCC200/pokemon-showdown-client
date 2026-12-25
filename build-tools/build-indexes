@@ -1382,6 +1382,29 @@ process.stdout.write("Building `data/teambuilder-tables.js`... ");
 			}
 		}
 
+		// When a mod excludes inherited standard data, only entries defined
+		// directly in its own data files are legal.
+		const explicitDataIds = modDex.explicitDataIds || {};
+		const getExplicitIds = dataType => {
+			const ids = explicitDataIds[dataType];
+			if (!ids) return [];
+			const entries = new Set();
+			for (const id of ids) {
+				const entry = dataType === 'Pokedex' ? modDex.species.get(id) :
+					dataType === 'Items' ? modDex.items.get(id) : modDex.moves.get(id);
+				if (!entry.exists) continue;
+				entries.add(id);
+				entries.add(entry.id);
+			}
+			return [...entries].sort();
+		};
+		const allowedSpecies = teambuilderConfig?.excludeStandardDex ? getExplicitIds('Pokedex') : null;
+		const allowedItems = teambuilderConfig?.excludeStandardItems ? getExplicitIds('Items') : null;
+		const allowedMoves = teambuilderConfig?.excludeStandardMoves ? getExplicitIds('Moves') : null;
+		if (allowedSpecies) BattleTeambuilderTable[mod].allowedSpecies = allowedSpecies;
+		if (allowedItems) BattleTeambuilderTable[mod].allowedItems = allowedItems;
+		if (allowedMoves) BattleTeambuilderTable[mod].allowedMoves = allowedMoves;
+
 		// Client-hosted mod sprites, for `getSpriteData`/`getPokemonIcon`/
 		// `getTeambuilderSpriteData` lookups and fallback to official sprites.
 		const sprites = {};
@@ -1444,11 +1467,13 @@ process.stdout.write("Building `data/teambuilder-tables.js`... ");
 
 		if (!BattleTeambuilderTable[mod].learnsets) {
 			const modLearnsets = {};
+			const allowedMoveSet = allowedMoves ? new Set(allowedMoves) : null;
 			for (const id in modData.Learnsets) {
 				const learnset = modData.Learnsets[id]?.learnset;
 				if (!learnset) continue;
 				modLearnsets[id] = {};
 				for (const moveid in learnset) {
+					if (allowedMoveSet && !allowedMoveSet.has(moveid)) continue;
 					const sources = learnset[moveid];
 					if (!Array.isArray(sources)) continue;
 					const gens = sources.map(x => Number(x[0])).filter(gen => gen >= 1 && gen <= 9);
@@ -1468,7 +1493,9 @@ process.stdout.write("Building `data/teambuilder-tables.js`... ");
 
 		if (isNewTable && !BattleTeambuilderTable[mod].tiers?.length) {
 			const modTierTable = {};
-			const modSpeciesIds = new Set([...Object.keys(Dex.data.Pokedex), ...Object.keys(modData.Pokedex)]);
+			const modSpeciesIds = allowedSpecies ?
+				new Set(allowedSpecies) :
+				new Set([...Object.keys(Dex.data.Pokedex), ...Object.keys(modData.Pokedex)]);
 			for (const id of [...modSpeciesIds].sort()) {
 				const species = modDex.species.get(id);
 				if (!species.exists) continue;
@@ -1505,7 +1532,9 @@ process.stdout.write("Building `data/teambuilder-tables.js`... ");
 		}
 
 		if (isNewTable && !BattleTeambuilderTable[mod].items?.length) {
-			const modItemIds = new Set([...Object.keys(Dex.data.Items), ...Object.keys(modData.Items)]);
+			const modItemIds = allowedItems ?
+				new Set(allowedItems) :
+				new Set([...Object.keys(Dex.data.Items), ...Object.keys(modData.Items)]);
 			const modItems = [];
 			const seenItems = new Set();
 			for (const id of [...modItemIds].sort()) {
