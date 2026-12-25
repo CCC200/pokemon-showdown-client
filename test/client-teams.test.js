@@ -21,8 +21,15 @@ const context = vm.createContext({
 	addEventListener() {},
 });
 context.window = context;
+context.BattleTeambuilderTable = require('../play.pokemonshowdown.com/data/teambuilder-tables.js').BattleTeambuilderTable;
+context.BattlePokedex = require('../play.pokemonshowdown.com/data/pokedex.js').BattlePokedex;
+context.BattleMovedex = require('../play.pokemonshowdown.com/data/moves.js').BattleMovedex;
+context.BattleItems = require('../play.pokemonshowdown.com/data/items.js').BattleItems;
+context.BattleAbilities = require('../play.pokemonshowdown.com/data/abilities.js').BattleAbilities;
+context.BattleFormatsData = require('../play.pokemonshowdown.com/data/formats-data.js').BattleFormatsData;
 for (const file of [
-	'battle-dex', 'client-core', 'client-main', 'panels', 'battle-team-editor', 'panel-teambuilder-team', 'panel-mainmenu',
+	'battle-dex', 'battle-teams', 'client-core', 'client-main', 'panels', 'battle-team-editor',
+	'panel-teambuilder-team', 'panel-mainmenu',
 ]) {
 	const filename = path.resolve(__dirname, `../play.pokemonshowdown.com/js/${file}.js`);
 	vm.runInContext(fs.readFileSync(filename, 'utf8'), context, {filename});
@@ -226,5 +233,25 @@ describe('Teambuilder URL keys', () => {
 		PS.focusRoom('lobby');
 		PS.update();
 		assert.deepEqual(historyChanges, [['replace', '/teambuilder'], ['replace', '/lobby']]);
+	});
+
+	it('lowers IVs above the mod maximum when a team is opened', () => {
+		const {PS, TeamEditorState, Teams} = context;
+		const packedTeam = Teams.pack([{
+			species: 'Arbok', ability: 'Intimidate', moves: ['Tackle'], nature: 'Serious',
+			evs: {hp: 0, atk: 0, def: 0, spa: 0, spd: 0, spe: 0},
+			ivs: {hp: 31, atk: 20, def: 0, spa: 16, spd: 31, spe: 15},
+			level: 100,
+		}]);
+		const team = PS.teams.create({
+			name: 'IV test', format: 'gen9polishedcrystalou', folder: '', packedTeam, isBox: false,
+		});
+		PS.teams.unshift(team);
+		const editor = new TeamEditorState(team);
+
+		assert.deepEqual({...editor.sets[0].ivs}, {hp: 15, atk: 15, def: 0, spa: 15, spd: 15, spe: 15});
+		assert.deepEqual({...Teams.unpack(team.packedTeam)[0].ivs}, {
+			hp: 15, atk: 15, def: 0, spa: 15, spd: 15, spe: 15,
+		});
 	});
 });

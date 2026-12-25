@@ -44,8 +44,39 @@
 				if (this.curTeam.format.includes('polishedcrystal')) {
 					this.curTeam.dex = Dex.mod('polishedcrystal');
 				}
+				if (this.limitIVs()) {
+					this.curTeam.team = Storage.packTeam(this.curSetList);
+					Storage.saveTeam(this.curTeam);
+				}
 				Storage.activeSetList = this.curSetList;
 			}
+		},
+		getMaxIV: function () {
+			if (!this.curTeam || this.curTeam.gen <= 2) return 31;
+			return this.curTeam.dex.maxIV;
+		},
+		capHPIV: function (iv) {
+			var maxIV = this.getMaxIV();
+			if (iv <= maxIV) return iv;
+			var parity = iv % 2;
+			return Math.max(0, maxIV - ((maxIV % 2) === parity ? 0 : 1));
+		},
+		limitIVs: function () {
+			if (!this.curTeam || !this.curSetList || this.curTeam.gen <= 2) return false;
+			var maxIV = this.curTeam.dex.maxIV;
+			if (typeof maxIV !== 'number' || maxIV >= 31) return false;
+			var changed = false;
+			for (var i = 0; i < this.curSetList.length; i++) {
+				var set = this.curSetList[i];
+				if (!set.ivs) continue;
+				for (var stat in set.ivs) {
+					if (set.ivs[stat] > maxIV) {
+						set.ivs[stat] = maxIV;
+						changed = true;
+					}
+				}
+			}
+			return changed;
 		},
 		blur: function () {
 			if (this.saveFlag) {
@@ -191,7 +222,9 @@
 				teambuilder.loadingTeam = false;
 				teambuilder.curSetList = Storage.unpackTeam(team.team);
 				Storage.activeSetList = teambuilder.curSetList;
+				var changedIVs = teambuilder.limitIVs();
 				teambuilder.curTeam.team = Storage.packTeam(teambuilder.curSetList);
+				if (changedIVs) Storage.saveTeam(teambuilder.curTeam);
 				teambuilder.updateTeamView();
 			});
 		},
@@ -782,6 +815,10 @@
 				this.curTeam.dex = Dex.mod('polishedcrystal');
 			}
 			Storage.activeSetList = this.curSetList = Storage.unpackTeam(this.curTeam.team);
+			if (this.limitIVs()) {
+				this.curTeam.team = Storage.packTeam(this.curSetList);
+				Storage.saveTeam(this.curTeam);
+			}
 			this.curTeamIndex = i;
 			this.update();
 		},
@@ -1656,6 +1693,7 @@
 			if (this.curTeam.format.includes('polishedcrystal')) {
 				this.curTeam.dex = Dex.mod('polishedcrystal');
 			}
+			if (this.limitIVs()) this.curTeam.team = Storage.packTeam(this.curSetList);
 			this.save();
 			if (this.curTeam.gen === 5 && !Dex.loadedSpriteData['bw']) Dex.loadSpriteData('bw');
 			this.update();
@@ -2480,12 +2518,13 @@
 
 			if (!usesStatPoints) {
 				if (this.curTeam.gen > 2) {
+					var maxIV = this.getMaxIV();
 					buf += '<div class="col ivcol"><div><strong>IVs</strong></div>';
 					if (!set.ivs) set.ivs = {};
 					for (var i in stats) {
-						if (set.ivs[i] === undefined || isNaN(set.ivs[i])) set.ivs[i] = 31;
+						if (set.ivs[i] === undefined || isNaN(set.ivs[i]) || set.ivs[i] > maxIV) set.ivs[i] = maxIV;
 						var val = '' + (set.ivs[i]);
-						buf += '<div><input type="number" name="iv-' + i + '" value="' + BattleLog.escapeHTML(val) + '" class="textbox inputform numform" min="' + (usesStatPoints ? 31 : 0) + '" max="31" step="1"' + (usesStatPoints ? ' disabled' : '') + ' /></div>';
+						buf += '<div><input type="number" name="iv-' + i + '" value="' + BattleLog.escapeHTML(val) + '" class="textbox inputform numform" min="' + (usesStatPoints ? maxIV : 0) + '" max="' + maxIV + '" step="1"' + (usesStatPoints ? ' disabled' : '') + ' /></div>';
 					}
 					var hpType = '';
 					if (set.moves) {
@@ -2535,14 +2574,14 @@
 						buf += '<div style="margin-left:-80px;text-align:right"><select name="ivspread" class="button">';
 						buf += '<option value="" selected>HP ' + hpType.charAt(0).toUpperCase() + hpType.slice(1) + ' IVs</option>';
 
-						var minStat = this.curTeam.gen >= 6 ? 0 : 2;
+						var minStat = Math.min(this.curTeam.gen >= 6 ? 0 : 2, maxIV);
 
 						buf += '<optgroup label="min Atk">';
 						for (var i = 0; i < hpIVs.length; i++) {
 							var spread = '';
 							for (var j = 0; j < 6; j++) {
 								if (j) spread += '/';
-								spread += (j === 1 ? minStat : 30) + parseInt(hpIVs[i].charAt(j), 10);
+								spread += (j === 1 ? minStat : this.capHPIV(30 + parseInt(hpIVs[i].charAt(j), 10)));
 							}
 							buf += '<option value="' + spread + '">' + spread + '</option>';
 						}
@@ -2552,7 +2591,7 @@
 							var spread = '';
 							for (var j = 0; j < 6; j++) {
 								if (j) spread += '/';
-								spread += (j === 5 || j === 1 ? minStat : 30) + parseInt(hpIVs[i].charAt(j), 10);
+								spread += (j === 5 || j === 1 ? minStat : this.capHPIV(30 + parseInt(hpIVs[i].charAt(j), 10)));
 							}
 							buf += '<option value="' + spread + '">' + spread + '</option>';
 						}
@@ -2562,7 +2601,7 @@
 							var spread = '';
 							for (var j = 0; j < 6; j++) {
 								if (j) spread += '/';
-								spread += 30 + parseInt(hpIVs[i].charAt(j), 10);
+								spread += this.capHPIV(30 + parseInt(hpIVs[i].charAt(j), 10));
 							}
 							buf += '<option value="' + spread + '">' + spread + '</option>';
 						}
@@ -2572,7 +2611,7 @@
 							var spread = '';
 							for (var j = 0; j < 6; j++) {
 								if (j) spread += '/';
-								spread += (j === 5 ? minStat : 30) + parseInt(hpIVs[i].charAt(j), 10);
+								spread += (j === 5 ? minStat : this.capHPIV(30 + parseInt(hpIVs[i].charAt(j), 10)));
 							}
 							buf += '<option value="' + spread + '">' + spread + '</option>';
 						}
@@ -2580,20 +2619,24 @@
 
 						buf += '</select></div>';
 					} else if (!usesStatPoints) {
+						var maxAll = maxIV + '/' + maxIV + '/' + maxIV + '/' + maxIV + '/' + maxIV + '/' + maxIV;
+						var minAtkAll = maxIV + '/0/' + maxIV + '/' + maxIV + '/' + maxIV + '/' + maxIV;
+						var minAtkSpe = maxIV + '/0/' + maxIV + '/' + maxIV + '/' + maxIV + '/0';
+						var minSpeAll = maxIV + '/' + maxIV + '/' + maxIV + '/' + maxIV + '/' + maxIV + '/0';
 						buf += '<div style="margin-left:-80px;text-align:right"><select name="ivspread" class="button">';
 						buf += '<option value="" selected>IV spreads</option>';
 
 						buf += '<optgroup label="min Atk">';
-						buf += '<option value="31/0/31/31/31/31">31/0/31/31/31/31</option>';
+						buf += '<option value="' + minAtkAll + '">' + minAtkAll + '</option>';
 						buf += '</optgroup>';
 						buf += '<optgroup label="min Atk, min Spe">';
-						buf += '<option value="31/0/31/31/31/0">31/0/31/31/31/0</option>';
+						buf += '<option value="' + minAtkSpe + '">' + minAtkSpe + '</option>';
 						buf += '</optgroup>';
 						buf += '<optgroup label="max all">';
-						buf += '<option value="31/31/31/31/31/31">31/31/31/31/31/31</option>';
+						buf += '<option value="' + maxAll + '">' + maxAll + '</option>';
 						buf += '</optgroup>';
 						buf += '<optgroup label="min Spe">';
-						buf += '<option value="31/31/31/31/31/0">31/31/31/31/31/0</option>';
+						buf += '<option value="' + minSpeAll + '">' + minSpeAll + '</option>';
 						buf += '</optgroup>';
 
 						buf += '</select></div>';
@@ -2762,7 +2805,8 @@
 					if (val === 30) val = 31;
 				}
 
-				if (val > 31 || isNaN(val)) val = 31;
+				var maxIV = this.getMaxIV();
+				if (val > maxIV || isNaN(val)) val = maxIV;
 				if (val < 0) val = 0;
 
 				if (!set.ivs) set.ivs = {};
@@ -2802,10 +2846,11 @@
 				}
 			} else {
 				var hpTypeX = 0;
+				var maxIV = this.getMaxIV();
 				var i = 1;
-				var stats = { hp: 31, atk: 31, def: 31, spe: 31, spa: 31, spd: 31 };
+				var stats = { hp: maxIV, atk: maxIV, def: maxIV, spe: maxIV, spa: maxIV, spd: maxIV };
 				for (var s in stats) {
-					if (set.ivs[s] === undefined) set.ivs[s] = 31;
+					if (set.ivs[s] === undefined) set.ivs[s] = maxIV;
 					hpTypeX += i * (set.ivs[s] % 2);
 					i *= 2;
 				}
@@ -2911,9 +2956,12 @@
 			if (spread.length !== 6) return;
 
 			var stats = ['hp', 'atk', 'def', 'spa', 'spd', 'spe'];
+			var maxIV = this.getMaxIV();
 			for (var i = 0; i < 6; i++) {
-				this.$chart.find('input[name=iv-' + stats[i] + ']').val(spread[i]);
-				set.ivs[stats[i]] = parseInt(spread[i], 10);
+				var iv = parseInt(spread[i], 10);
+				if (iv > maxIV) iv = maxIV;
+				this.$chart.find('input[name=iv-' + stats[i] + ']').val(iv);
+				set.ivs[stats[i]] = iv;
 			}
 			$(e.currentTarget).val('');
 
@@ -3493,8 +3541,9 @@
 			if (!moveName || !set || this.curTeam.format === 'gen7hiddentype') return;
 			if (moveName.substr(0, 13) === 'Hidden Power ') {
 				if (set.ivs) {
+					var maxIV = this.getMaxIV();
 					for (var i in set.ivs) {
-						if (set.ivs[i] === 30) set.ivs[i] = 31;
+						if (set.ivs[i] === 30) set.ivs[i] = maxIV;
 						if (set.ivs[i] <= 3) set.ivs[i] = 0;
 					}
 				}
@@ -3519,6 +3568,7 @@
 			var set = this.curSet;
 			if (!set) return;
 			var gen = this.curTeam.gen;
+			var maxIV = this.getMaxIV();
 
 			var minSpe;
 			if (resetSpeed) minSpe = false;
@@ -3526,11 +3576,11 @@
 				if (!this.canHyperTrain(set)) {
 					var hpType = moveName.substr(13);
 
-					set.ivs = { hp: 31, atk: 31, def: 31, spa: 31, spd: 31, spe: 31 };
+					set.ivs = { hp: maxIV, atk: maxIV, def: maxIV, spa: maxIV, spd: maxIV, spe: maxIV };
 					if (this.curTeam.gen > 2) {
 						var HPivs = this.curTeam.dex.types.get(hpType).HPivs;
 						for (var i in HPivs) {
-							set.ivs[i] = HPivs[i];
+							set.ivs[i] = this.capHPIV(HPivs[i]);
 						}
 					} else {
 						var HPdvs = this.curTeam.dex.types.get(hpType).HPdvs;
@@ -3599,30 +3649,30 @@
 				if (minSpe === undefined && (!minAtk || gen < 3)) return;
 				set.ivs = {};
 			}
-			if (!set.ivs['spe'] && set.ivs['spe'] !== 0) set.ivs['spe'] = 31;
+			if (!set.ivs['spe'] && set.ivs['spe'] !== 0) set.ivs['spe'] = maxIV;
 			if (minSpe) {
 				// min Spe
 				set.ivs['spe'] = (hasHiddenPower ? set.ivs['spe'] % hpModulo : 0);
 			} else if (minSpe === false) {
 				// max Spe
-				set.ivs['spe'] = (hasHiddenPower ? 30 + (set.ivs['spe'] % 2) : 31);
+				set.ivs['spe'] = (hasHiddenPower ? this.capHPIV(30 + (set.ivs['spe'] % 2)) : maxIV);
 			}
 			if (gen < 3) return;
-			if (!set.ivs['atk'] && set.ivs['atk'] !== 0) set.ivs['atk'] = 31;
+			if (!set.ivs['atk'] && set.ivs['atk'] !== 0) set.ivs['atk'] = maxIV;
 			if (minAtk) {
 				// min Atk
 				if (['Gouging Fire', 'Iron Boulder', 'Iron Crown', 'Raging Bolt'].includes(set.species)) {
 					// only available with 20 Atk IVs
-					set.ivs['atk'] = 20;
+					set.ivs['atk'] = Math.min(20, maxIV);
 				} else if (set.species.startsWith('Terapagos')) {
 					// only available with 15 Atk IVs
-					set.ivs['atk'] = 15;
+					set.ivs['atk'] = Math.min(15, maxIV);
 				} else {
 					set.ivs['atk'] = (hasHiddenPower ? set.ivs['atk'] % hpModulo : 0);
 				}
 			} else {
 				// max Atk
-				set.ivs['atk'] = (hasHiddenPower ? 30 + (set.ivs['atk'] % 2) : 31);
+				set.ivs['atk'] = (hasHiddenPower ? this.capHPIV(30 + (set.ivs['atk'] % 2)) : maxIV);
 			}
 		},
 		setPokemon: function (val, selectNext) {
@@ -3692,13 +3742,14 @@
 			if (!set) set = this.curSet;
 			if (!set) return 0;
 
+			var maxIV = this.getMaxIV();
 			if (!set.ivs) set.ivs = {
-				hp: 31,
-				atk: 31,
-				def: 31,
-				spa: 31,
-				spd: 31,
-				spe: 31
+				hp: maxIV,
+				atk: maxIV,
+				def: maxIV,
+				spa: maxIV,
+				spd: maxIV,
+				spe: maxIV
 			};
 			if (!set.evs) set.evs = {};
 
@@ -3708,10 +3759,11 @@
 			if (!species.exists) return 0;
 
 			if (!set.level) set.level = usesStatPoints ? Dex.formats.get(this.curTeam.format).defaultLevel : 100;
-			if (typeof set.ivs[stat] === 'undefined') set.ivs[stat] = 31;
+			if (typeof set.ivs[stat] === 'undefined') set.ivs[stat] = maxIV;
 
 			var baseStat = species.baseStats[stat];
 			var iv = (set.ivs[stat] || 0);
+			if (iv > maxIV) iv = maxIV;
 			if (this.curTeam.gen <= 2) iv &= 30;
 			var ev = set.evs[stat];
 			if (evOverride !== undefined) ev = evOverride;

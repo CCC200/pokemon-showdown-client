@@ -66,6 +66,25 @@ if (skip) {
 			assert.ok(!problems.some(problem => /terastal|tera type/i.test(problem)));
 		});
 
+		it('rejects IVs above the configured maximum', () => {
+			const set = { ...baseSet(), ivs: { ...baseSet().ivs, atk: 16 } };
+			assert.ok(getProblems(set).includes(
+				"Arbok's Atk IV is above 15. Please set its value to 15 or lower."
+			));
+
+			const allowed = { ...baseSet(), ivs: { ...baseSet().ivs, atk: 15 } };
+			assert.ok(!getProblems(allowed).some(problem => problem.includes('IV is above')));
+
+			const defaulted = { ...baseSet() };
+			delete defaulted.ivs;
+			assert.ok(!getProblems(defaulted).some(problem => problem.includes('IV is above')));
+		});
+
+		it('exposes the maximum IV setting', () => {
+			assert.equal(dex.maxIV, 15);
+			assert.equal(Dex.mod('gen9').maxIV, 31);
+		});
+
 		it('disables Tera in battles without a Terastal Clause rule', () => {
 			const common = require('../caches/pokemon-showdown/test/common');
 			const battle = common.mod('polishedcrystal').createBattle(

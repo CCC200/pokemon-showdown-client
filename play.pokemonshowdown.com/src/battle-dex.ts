@@ -356,6 +356,7 @@ export const Dex = new class implements ModdedDex {
 	/** Gen used for battle graphics (sprites, backgrounds, scaling) */
 	readonly graphicsGen = 9;
 	readonly disableTeraTypes = false;
+	readonly maxIV = 31;
 	readonly modid = 'gen9' as ID;
 	readonly sprites: ModSpriteManifest | null = null;
 	readonly allowedSpecies: AllowedIds | null = null;
@@ -1299,6 +1300,7 @@ export class ModdedDex {
 	/** Gen used for battle graphics (sprites, backgrounds, scaling) */
 	readonly graphicsGen: number;
 	readonly disableTeraTypes: boolean;
+	readonly maxIV: number;
 	readonly modid: ID;
 	readonly sprites: ModSpriteManifest | null = null;
 	readonly allowedSpecies: AllowedIds | null = null;
@@ -1321,6 +1323,8 @@ export class ModdedDex {
 		this.gen = gen;
 		this.graphicsGen = table?.graphicsGen ?? table?.teambuilderConfig?.graphicsGen ?? gen;
 		this.disableTeraTypes = !!table?.teambuilderConfig?.disableTeraTypes;
+		const maxIV = table?.teambuilderConfig?.maxIV;
+		this.maxIV = typeof maxIV === 'number' ? Math.max(0, Math.min(31, Math.trunc(maxIV))) : 31;
 		this.sprites = table?.sprites ?? null;
 		this.allowedSpecies = toAllowedIds(table?.allowedSpecies);
 		this.allowedItems = toAllowedIds(table?.allowedItems);

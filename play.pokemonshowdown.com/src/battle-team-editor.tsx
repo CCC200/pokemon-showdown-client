@@ -85,12 +85,32 @@ export class TeamEditorState extends PSModel {
 			this.lastPackedTeam = this.team.packedTeam;
 		}
 		this.readonly = readonly;
+		if (this.normalizeIVs()) {
+			this.save();
+			PS.teams.save();
+		}
 	}
 	setFormat(format: string) {
 		this.format = Dex.formats.get(format);
 		this.team.format = this.format.id;
 		this.dex = Dex.mod(this.format.mod);
 		this.gen = this.dex.gen;
+	}
+	normalizeIVs() {
+		const maxIV = this.dex.maxIV;
+		if (this.gen <= 2 || maxIV >= 31) return false;
+		let changed = false;
+		for (const set of this.sets) {
+			if (!set.ivs) continue;
+			for (const stat of Dex.statNames) {
+				const iv = set.ivs[stat];
+				if (iv !== undefined && iv > maxIV) {
+					set.ivs[stat] = maxIV;
+					changed = true;
+				}
+			}
+		}
+		return changed;
 	}
 
 	stringifyFocus(focus: FocusState | null): string {
@@ -458,7 +478,7 @@ export class TeamEditorState extends PSModel {
 			// n.b. this is not our usual order (Spe and SpD are flipped)
 			const statOrder = ['hp', 'atk', 'def', 'spe', 'spa', 'spd'] as const;
 			for (const s of statOrder) {
-				if (ivs[s] === undefined) ivs[s] = 31;
+				if (ivs[s] === undefined) ivs[s] = this.dex.maxIV;
 				hpTypeX += i * (ivs[s] % 2);
 				i *= 2;
 			}
@@ -490,15 +510,23 @@ export class TeamEditorState extends PSModel {
 	getIVs(set: Dex.PokemonSet) {
 		const ivs = this.defaultIVs(set);
 		if (set.ivs) Object.assign(ivs, set.ivs);
+		if (this.gen > 2) {
+			for (const stat of Dex.statNames) {
+				if (ivs[stat] > this.dex.maxIV) ivs[stat] = this.dex.maxIV;
+			}
+		}
 		return ivs;
+	}
+	capHPIV(iv: number, maxIV = this.dex.maxIV) {
+		if (iv <= maxIV) return iv;
+		const parity = iv % 2;
+		return Math.max(0, maxIV - ((maxIV % 2) === parity ? 0 : 1));
 	}
 	defaultIVs(set: Dex.PokemonSet, noGuess = !!set.ivs): Record<Dex.StatName, number> {
 		const useIVs = this.gen > 2;
-		const defaultIVs = { hp: 31, atk: 31, def: 31, spa: 31, spd: 31, spe: 31 };
+		const maxIV = useIVs ? this.dex.maxIV : 15;
+		const defaultIVs = { hp: maxIV, atk: maxIV, def: maxIV, spa: maxIV, spd: maxIV, spe: maxIV };
 		if (this.format.isChampions) return defaultIVs;
-		if (!useIVs) {
-			for (const stat of Dex.statNames) defaultIVs[stat] = 15;
-		}
 		if (noGuess) return defaultIVs;
 
 		const hpType = this.getHPMove(set);
@@ -516,10 +544,12 @@ export class TeamEditorState extends PSModel {
 			const hpIVs = hpType ? this.dex.types.get(hpType).HPivs : null;
 			if (hpIVs) {
 				if (this.canHyperTrain(set)) {
-					if (minSpe) defaultIVs['spe'] = hpIVs['spe'] ?? 31;
-					if (minAtk) defaultIVs['atk'] = hpIVs['atk'] ?? 31;
+					if (minSpe) defaultIVs['spe'] = this.capHPIV(hpIVs['spe'] ?? 31, maxIV);
+					if (minAtk) defaultIVs['atk'] = this.capHPIV(hpIVs['atk'] ?? 31, maxIV);
 				} else {
-					for (const stat in hpIVs) defaultIVs[stat as Dex.StatName] = hpIVs[stat as Dex.StatName]!;
+					for (const stat in hpIVs) {
+						defaultIVs[stat as Dex.StatName] = this.capHPIV(hpIVs[stat as Dex.StatName]!, maxIV);
+					}
 				}
 			}
 		}
@@ -532,11 +562,14 @@ export class TeamEditorState extends PSModel {
 			// min Atk
 			if (['Gouging Fire', 'Iron Boulder', 'Iron Crown', 'Raging Bolt'].includes(set.species)) {
 				// only available with 20 Atk IVs
-				defaultIVs['atk'] = 20;
+				defaultIVs['atk'] = Math.min(20, maxIV);
 			} else if (set.species.startsWith('Terapagos')) {
 				// only available with 15 Atk IVs
-				defaultIVs['atk'] = 15;
+				defaultIVs['atk'] = Math.min(15, maxIV);
 			}
+		}
+		for (const stat of Dex.statNames) {
+			if (defaultIVs[stat] > maxIV) defaultIVs[stat] = maxIV;
 		}
 		return defaultIVs;
 	}
@@ -775,6 +808,7 @@ export class TeamEditorState extends PSModel {
 		return undefined;
 	}
 	save() {
+		this.normalizeIVs();
 		this.team.packedTeam = Teams.pack(this.sets);
 		this.lastPackedTeam = this.team.packedTeam;
 		this.team.iconCache = null;
@@ -3433,51 +3467,59 @@ class StatForm extends preact.Component<{
 		const autoSpread = set.ivs && editor.defaultIVs(set, false);
 		const autoSpreadValue = autoSpread && Object.values(autoSpread).join('/');
 		if (editor.format.isChampions) return null;
+		const maxIV = editor.dex.maxIV;
+		const maxAll = `${maxIV}/${maxIV}/${maxIV}/${maxIV}/${maxIV}/${maxIV}`;
+		const minAtkAll = `${maxIV}/0/${maxIV}/${maxIV}/${maxIV}/${maxIV}`;
+		const minAtkSpe = `${maxIV}/0/${maxIV}/${maxIV}/${maxIV}/0`;
+		const minSpeAll = `${maxIV}/${maxIV}/${maxIV}/${maxIV}/${maxIV}/0`;
 		if (!hpIVdata) {
 			return <select name="ivspread" class="select" onChange={this.changeIVSpread}>
 				<option value="" selected>{TL`IV spreads`}</option>
 				{autoSpreadValue && <option value="auto">{TL`Automatic (${autoSpreadValue})`}</option>}
 				<optgroup label={TL`min Atk`}>
-					<option value="31/0/31/31/31/31">31/0/31/31/31/31</option>
+					<option value={minAtkAll}>{minAtkAll}</option>
 				</optgroup>
 				<optgroup label={TL`min Atk, min Spe`}>
-					<option value="31/0/31/31/31/0">31/0/31/31/31/0</option>
+					<option value={minAtkSpe}>{minAtkSpe}</option>
 				</optgroup>
 				<optgroup label={TL`max all`}>
-					<option value="31/31/31/31/31/31">31/31/31/31/31/31</option>
+					<option value={maxAll}>{maxAll}</option>
 				</optgroup>
 				<optgroup label={TL`min Spe`}>
-					<option value="31/31/31/31/31/0">31/31/31/31/31/0</option>
+					<option value={minSpeAll}>{minSpeAll}</option>
 				</optgroup>
 			</select>;
 		}
-		const minStat = editor.gen >= 6 ? 0 : 2;
+		const minStat = Math.min(editor.gen >= 6 ? 0 : 2, maxIV);
 		const hpIVs = hpIVdata.map(ivs => ivs.split('').map(iv => parseInt(iv)));
+		const getHPSpread = (ivs: number[], minAtk: boolean, minSpe: boolean) => ivs.map((iv, i) => (
+			(minAtk && i === 1) || (minSpe && i === 5) ? minStat : editor.capHPIV(30 + iv, maxIV)
+		)).join('/');
 
 		return <select name="ivspread" class="select" onChange={this.changeIVSpread}>
 			<option value="" selected>{TL`Hidden Power ${hpType} IVs`}</option>
 			{autoSpreadValue && <option value="auto">{TL`Automatic (${autoSpreadValue})`}</option>}
 			<optgroup label={TL`min Atk`}>
 				{hpIVs.map(ivs => {
-					const spread = ivs.map((iv, i) => (i === 1 ? minStat : 30) + iv).join('/');
+					const spread = getHPSpread(ivs, true, false);
 					return <option value={spread}>{spread}</option>;
 				})}
 			</optgroup>
 			<optgroup label={TL`min Atk, min Spe`}>
 				{hpIVs.map(ivs => {
-					const spread = ivs.map((iv, i) => (i === 5 || i === 1 ? minStat : 30) + iv).join('/');
+					const spread = getHPSpread(ivs, true, true);
 					return <option value={spread}>{spread}</option>;
 				})}
 			</optgroup>
 			<optgroup label={TL`max all`}>
 				{hpIVs.map(ivs => {
-					const spread = ivs.map(iv => 30 + iv).join('/');
+					const spread = getHPSpread(ivs, false, false);
 					return <option value={spread}>{spread}</option>;
 				})}
 			</optgroup>
 			<optgroup label={TL`min Spe`}>
 				{hpIVs.map(ivs => {
-					const spread = ivs.map((iv, i) => (i === 5 ? minStat : 30) + iv).join('/');
+					const spread = getHPSpread(ivs, false, true);
 					return <option value={spread}>{spread}</option>;
 				})}
 			</optgroup>
@@ -3838,12 +3880,13 @@ class StatForm extends preact.Component<{
 	/** Converts set.iv value to a DV/IV for a text box. */
 	ivToDv(iv?: number | null): string {
 		if (iv === null || iv === undefined) return '';
-		const useIVs = this.props.editor.gen > 2;
-		return `${useIVs ? iv : Math.trunc(iv / 2)}`;
+		const { editor } = this.props;
+		const useIVs = editor.gen > 2;
+		return `${useIVs ? Math.min(iv, editor.dex.maxIV) : Math.trunc(iv / 2)}`;
 	}
 	changeIV = (ev: Event) => {
 		const target = ev.currentTarget as HTMLInputElement;
-		const { set } = this.props;
+		const { editor, set } = this.props;
 		const statID = target.name.split('-')[1] as StatName;
 		const value = this.dvToIv(target.value);
 		if (value === null) {
@@ -3854,8 +3897,9 @@ class StatForm extends preact.Component<{
 				}
 			}
 		} else {
-			set.ivs ||= { hp: 31, atk: 31, def: 31, spa: 31, spd: 31, spe: 31 };
-			set.ivs[statID] = value;
+			const maxIV = editor.gen > 2 ? editor.dex.maxIV : 31;
+			set.ivs ||= { hp: maxIV, atk: maxIV, def: maxIV, spa: maxIV, spd: maxIV, spe: maxIV };
+			set.ivs[statID] = Math.min(value, maxIV);
 		}
 		this.props.onChange();
 	};
@@ -3872,14 +3916,18 @@ class StatForm extends preact.Component<{
 	};
 	changeIVSpread = (ev: Event) => {
 		const target = ev.currentTarget as HTMLSelectElement;
-		const { set } = this.props;
+		const { editor, set } = this.props;
 		if (!target.value) return;
 
 		if (target.value === 'auto') {
 			set.ivs = undefined;
 		} else {
+			const maxIV = editor.gen > 2 ? editor.dex.maxIV : 31;
 			const [hp, atk, def, spa, spd, spe] = target.value.split('/').map(Number);
-			set.ivs = { hp, atk, def, spa, spd, spe };
+			set.ivs = {
+				hp: Math.min(hp, maxIV), atk: Math.min(atk, maxIV), def: Math.min(def, maxIV),
+				spa: Math.min(spa, maxIV), spd: Math.min(spd, maxIV), spe: Math.min(spe, maxIV),
+			};
 		}
 		this.props.onChange();
 	};
@@ -3955,7 +4003,7 @@ class StatForm extends preact.Component<{
 							onInput={this.changeEV} onChange={this.changeEV}
 						/></td>
 						{!editor.format.isChampions && <td><input
-							name={`iv-${statID}`} min={0} max={useIVs ? 31 : 15} placeholder={`${defaultIVs[statID]}`}
+							name={`iv-${statID}`} min={0} max={useIVs ? editor.dex.maxIV : 15} placeholder={`${defaultIVs[statID]}`}
 							style={narrow ? "width:22px" : "width:40px"} type={narrow ? 'text' : 'number'} inputMode="numeric"
 							class="textbox default-placeholder stat-input" onInput={this.changeIV}
 							onChange={this.changeIV} onKeyDown={this.keyDownStatInput}

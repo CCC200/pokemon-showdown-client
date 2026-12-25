@@ -25,6 +25,15 @@ describe('Polished Crystal mod data', () => {
 		assert.equal(Dex.mod('gen9').disableTeraTypes, false);
 	});
 
+	it('exposes the maximum IV setting', () => {
+		assert.equal(dex.maxIV, 15);
+		assert.equal(Dex.maxIV, 31);
+		assert.equal(Dex.mod('gen9').maxIV, 31);
+		const config = window.BattleTeambuilderTable.polishedcrystal.teambuilderConfig;
+		assert.equal(config.maxIV, 15);
+		assert.equal(config.useDVs, undefined);
+	});
+
 	it('loads allowlists of only explicitly defined mod data', () => {
 		const table = window.BattleTeambuilderTable.polishedcrystal;
 		assert.equal(typeof dex.allowedSpecies, 'object');
