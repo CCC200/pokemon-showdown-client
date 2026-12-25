@@ -340,6 +340,8 @@ export interface TeambuilderSpriteData {
 	spriteid: string;
 	shiny?: boolean;
 	pixelated?: boolean;
+	/** Client-hosted sprite: don't prepend resourcePrefix. */
+	local?: boolean;
 }
 
 export const Dex = new class implements ModdedDex {
@@ -928,7 +930,9 @@ export const Dex = new class implements ModdedDex {
 					}
 				}
 				if (!customKey) continue;
-				spriteData.url = `${Dex.resourcePrefix}sprites/${dex.modid}/${dirName}/${customKey}.png`;
+				// Mod sprites are hosted by the client, not play.pokemonshowdown.com,
+				// so they must use a client-relative URL.
+				spriteData.url = `sprites/${dex.modid}/${dirName}/${customKey}.png`;
 				spriteData.gen = graphicsGen;
 				spriteData.pixelated = true;
 				spriteData.y = 0;
@@ -1095,7 +1099,8 @@ export const Dex = new class implements ModdedDex {
 				if (spriteid && modIcons[spriteid]) iconKey = spriteid;
 			}
 			if (iconKey) {
-				return `background:transparent url(${Dex.resourcePrefix}sprites/${dex.modid}/icons/${iconKey}.png) no-repeat scroll 0px 0px${fainted}`;
+				// Mod icons are hosted by the client, not play.pokemonshowdown.com.
+				return `background:transparent url(sprites/${dex.modid}/icons/${iconKey}.png) no-repeat scroll 0px 0px${fainted}`;
 			}
 		}
 
@@ -1141,6 +1146,7 @@ export const Dex = new class implements ModdedDex {
 					shinySpriteDir: `sprites/${dex.modid}/${hasShiny ? 'front-shiny' : 'front'}`,
 					shiny: !!pokemon.shiny,
 					pixelated: true,
+					local: true,
 					x: 10,
 					y: 5,
 				};
@@ -1214,7 +1220,8 @@ export const Dex = new class implements ModdedDex {
 		const data = this.getTeambuilderSpriteData(pokemon, dex);
 		const spriteDir = data.shiny ? (data.shinySpriteDir || `${data.spriteDir}-shiny`) : data.spriteDir;
 		const resize = (data.h ? `background-size:${data.h}px` : '');
-		return `background-image:url(${Dex.resourcePrefix}${spriteDir}/${data.spriteid}.png);background-position:${data.x + xOffset}px ${data.y + yOffset}px;background-repeat:no-repeat;${resize}`;
+		const prefix = data.local ? '' : Dex.resourcePrefix;
+		return `background-image:url(${prefix}${spriteDir}/${data.spriteid}.png);background-position:${data.x + xOffset}px ${data.y + yOffset}px;background-repeat:no-repeat;${resize}`;
 	}
 
 	getItemIcon(item: any) {

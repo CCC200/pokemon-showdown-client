@@ -3820,7 +3820,7 @@
 				var spriteDim = 'width: ' + spriteSize + 'px; height: ' + spriteSize + 'px;';
 				var resize = (data.h ? 'background-size:' + data.h + 'px;' : '');
 				buf += '<button name="setForm" value="' + form + '" style="';
-				buf += 'background-image: url(' + Dex.resourcePrefix + data.spriteDir + '/' + data.spriteid + '.png); ' + spriteDim + resize + '" class="option';
+				buf += 'background-image: url(' + (data.local ? '' : Dex.resourcePrefix) + data.spriteDir + '/' + data.spriteid + '.png); ' + spriteDim + resize + '" class="option';
 				if (data.pixelated) buf += ' pixelated';
 				buf += (form === (species.forme || '') ? ' cur' : '') + '"></button>';
 			}

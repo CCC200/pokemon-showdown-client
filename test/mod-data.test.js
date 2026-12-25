@@ -51,19 +51,19 @@ describe('Polished Crystal mod data', () => {
 
 	it('uses client-hosted mod sprites for battle sprites', () => {
 		const sprite = Dex.getSpriteData('Arbok-Kanto', true, { gen: 2, dex });
-		assert.equal(sprite.url, `${RESOURCE_PREFIX}sprites/polishedcrystal/front/arbokkanto.png`);
+		assert.equal(sprite.url, 'sprites/polishedcrystal/front/arbokkanto.png');
 		assert.equal(sprite.gen, 2);
 		assert.equal(sprite.w, 192);
 		assert.equal(sprite.h, 192);
 
 		const shiny = Dex.getSpriteData('Arbok-Kanto', true, { gen: 2, dex, shiny: true });
-		assert.equal(shiny.url, `${RESOURCE_PREFIX}sprites/polishedcrystal/front-shiny/arbokkanto.png`);
+		assert.equal(shiny.url, 'sprites/polishedcrystal/front-shiny/arbokkanto.png');
 
 		const back = Dex.getSpriteData('Arbok-Kanto', false, { gen: 2, dex });
-		assert.equal(back.url, `${RESOURCE_PREFIX}sprites/polishedcrystal/back/arbokkanto.png`);
+		assert.equal(back.url, 'sprites/polishedcrystal/back/arbokkanto.png');
 
 		const officialForme = Dex.getSpriteData('Arcanine-Hisui', true, { gen: 2, dex });
-		assert.equal(officialForme.url, `${RESOURCE_PREFIX}sprites/polishedcrystal/front/arcanine-hisui.png`);
+		assert.equal(officialForme.url, 'sprites/polishedcrystal/front/arcanine-hisui.png');
 	});
 
 	it('falls back to official sprites for species without mod sprites', () => {
@@ -78,13 +78,14 @@ describe('Polished Crystal mod data', () => {
 
 	it('uses mod icons with fallback to the official icon sheet', () => {
 		const arbokIcon = Dex.getPokemonIcon('Arbok-Kanto', false, dex);
-		assert.match(arbokIcon, /sprites\/polishedcrystal\/icons\/arbokkanto\.png/);
+		assert.equal(arbokIcon, 'background:transparent url(sprites/polishedcrystal/icons/arbokkanto.png) no-repeat scroll 0px 0px');
 
 		const mewtwoIcon = Dex.getPokemonIcon({ species: 'Mewtwo-Armored' }, false, dex);
-		assert.match(mewtwoIcon, /sprites\/polishedcrystal\/icons\/mewtwoarmored\.png/);
+		assert.equal(mewtwoIcon, 'background:transparent url(sprites/polishedcrystal/icons/mewtwoarmored.png) no-repeat scroll 0px 0px');
 
 		const sheetIcon = Dex.getPokemonIcon('Abra', false, dex);
 		assert.match(sheetIcon, /sprites\/pokemonicons-sheet\.png/);
+		assert.ok(sheetIcon.includes(RESOURCE_PREFIX));
 	});
 
 	it('uses mod sprites in the teambuilder', () => {
@@ -92,12 +93,13 @@ describe('Polished Crystal mod data', () => {
 		assert.equal(data.spriteid, 'arbokkanto');
 		assert.equal(data.spriteDir, 'sprites/polishedcrystal/front');
 		assert.equal(data.pixelated, true);
+		assert.equal(data.local, true);
 
 		const normal = Dex.getTeambuilderSprite({ species: 'Arbok-Kanto' }, dex);
-		assert.match(normal, /sprites\/polishedcrystal\/front\/arbokkanto\.png/);
+		assert.equal(normal, 'background-image:url(sprites/polishedcrystal/front/arbokkanto.png);background-position:10px 5px;background-repeat:no-repeat;');
 
 		const shiny = Dex.getTeambuilderSprite({ species: 'Arbok-Kanto', shiny: true }, dex);
-		assert.match(shiny, /sprites\/polishedcrystal\/front-shiny\/arbokkanto\.png/);
+		assert.equal(shiny, 'background-image:url(sprites/polishedcrystal/front-shiny/arbokkanto.png);background-position:10px 5px;background-repeat:no-repeat;');
 
 		const fallbackName = ['Darmanitan', 'Toxapex'].find(name => {
 			const species = dex.species.get(name);
