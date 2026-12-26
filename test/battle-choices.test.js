@@ -73,6 +73,19 @@ function teamRequest(pokemonList, chosenTeamSize) {
 	};
 }
 
+function conversionRequest(pokemonList, moves, index = 0) {
+	return {
+		requestType: 'conversion',
+		rqid: 1,
+		side: {
+			name: 'Player',
+			id: 'p1',
+			pokemon: pokemonList,
+		},
+		conversion: {index, moves},
+	};
+}
+
 describe('BattleChoiceBuilder', () => {
 	it('should offer fainted Pokémon when an active Pokémon is reviving', () => {
 		const request = switchRequest([
@@ -259,6 +272,67 @@ describe('BattleChoiceBuilder', () => {
 			assert.equal(choices.addChoices('move 1'), null);
 			assert.equal(choices.toString(), 'move 1');
 			assert.equal(choices.isDone(), false);
+		});
+	});
+
+	describe('Conversion requests', () => {
+		it('should let the player choose one of their other moves', () => {
+			const request = conversionRequest([
+				pokemon('Porygon2'),
+			], [
+				{name: 'Flamethrower', id: 'flamethrower', type: 'Fire', pp: 24, maxpp: 24},
+				{name: 'Ice Beam', id: 'icebeam', type: 'Ice', pp: 16, maxpp: 16},
+			]);
+			const choices = new BattleChoiceBuilder(request);
+
+			assert.equal(choices.requestLength(), 1);
+			assert.equal(choices.isDone(), false);
+			assert.deepEqual(choices.currentMoveList().map(option => option.id), ['flamethrower', 'icebeam']);
+			assert.equal(choices.addChoice('move 2'), null);
+			assert.equal(choices.toString(), 'move 2');
+			assert.equal(choices.isDone(), true);
+		});
+
+		it('should accept move names and reject other moves', () => {
+			const request = conversionRequest([
+				pokemon('Porygon2'),
+			], [
+				{name: 'Flamethrower', id: 'flamethrower', type: 'Fire'},
+				{name: 'Ice Beam', id: 'icebeam', type: 'Ice'},
+			]);
+			const choices = new BattleChoiceBuilder(request);
+
+			assert.equal(choices.addChoice('move Ice Beam'), null);
+			assert.equal(choices.toString(), 'move 2');
+
+			assert.match(new BattleChoiceBuilder(request).addChoice('move conversion'), /not available/);
+			assert.match(new BattleChoiceBuilder(request).addChoice('move 3'), /not available/);
+		});
+
+		it('should recognize conversion requests from the server', () => {
+			const request = {
+				rqid: 1,
+				side: {
+					name: 'Player',
+					id: 'p1',
+					pokemon: [pokemon('Porygon2')],
+				},
+				conversion: {
+					index: 0,
+					moves: [{name: 'Flamethrower', type: 'Fire'}],
+				},
+			};
+			const battle = {
+				gameType: 'singles',
+				mySide: {active: [{}]},
+				parseDetails() {},
+				parseHealth() {},
+			};
+			BattleChoiceBuilder.fixRequest(request, battle);
+
+			assert.equal(request.requestType, 'conversion');
+			assert.equal(request.conversion.moves[0].id, 'flamethrower');
+			assert.equal(request.conversion.moves[0].type, 'Fire');
 		});
 	});
 });

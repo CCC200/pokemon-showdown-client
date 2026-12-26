@@ -18,6 +18,7 @@ import { Dex, TL, toID, type ID } from "./battle-dex.ts";
 import {
 	BattleChoiceBuilder, type BattleRequestActivePokemon, type BattleRequestSideInfo,
 	type BattleRequest, type BattleMoveRequest, type BattleSwitchRequest, type BattleTeamRequest,
+	type BattleConversionRequest,
 } from "./battle-choices.ts";
 import { BattleTextParser, type Args } from "./battle-text-parser.ts";
 import { ModifiableValue } from "./battle-tooltips.ts";
@@ -336,6 +337,10 @@ export class BattleRoom extends ChatRoom {
 		case 'team':
 			title = BattleTextParser.ui('notifyTeamTitle');
 			body = oName ? BattleTextParser.ui('notifyTeamAgainst', { OPPONENT: oName }) : BattleTextParser.ui('notifyTeam');
+			break;
+		case 'conversion':
+			title = BattleTextParser.ui('notifyMoveTitle');
+			body = oName ? BattleTextParser.ui('notifyMoveAgainst', { OPPONENT: oName }) : BattleTextParser.ui('notifyMove');
 			break;
 		}
 
@@ -1387,8 +1392,44 @@ class BattlePanel extends PSRoomPanel<BattleRoom> {
 			return this.renderPlayerSwitchControls(request, choices, overlayVersion);
 		case 'team':
 			return this.renderPlayerTeamPreviewControls(request, choices, overlayVersion);
+		case 'conversion':
+			return this.renderPlayerConversionControls(request, choices, overlayVersion);
 		}
 		return null;
+	}
+	renderPlayerConversionControls(request: BattleConversionRequest, choices: BattleChoiceBuilder, overlayVersion = false) {
+		const pokemon = request.side.pokemon[request.conversion.index];
+		const prompt = this.renderUIText('conversionMove', { POKEMON: pokemon?.name || '???' });
+
+		const moveButtons = request.conversion.moves.map((moveData, i) => {
+			return this.renderMoveButton({
+				name: moveData.name,
+				cmd: `/move ${i + 1}`,
+				type: moveData.type,
+				tags: '',
+				tooltip: `move|${moveData.name}|${request.conversion.index}`,
+				moveData,
+			});
+		});
+
+		if (overlayVersion) {
+			return <>
+				<div class="overlay-controls-list">
+					<button class="button move-button cur"><strong>{TL`[Battle]`}</strong></button>
+				</div>
+				<div class="movecontrols">
+					<p class="overlay-message">{prompt}</p>
+					<div class="movemenu">{moveButtons}</div>
+				</div>
+			</>;
+		}
+		return <div class="inline-controls">
+			<div class="whatdo">{prompt}</div>
+			<div class="movecontrols">
+				<h3 class="moveselect">{TL`[Battle]`}</h3>
+				<div class="movemenu">{moveButtons}</div>
+			</div>
+		</div>;
 	}
 
 	renderAfterBattleControls() {

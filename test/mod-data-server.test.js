@@ -105,5 +105,81 @@ if (skip) {
 			assert.equal(battle.p1.activeRequest.active[0].canTerastallize, undefined);
 			assert.equal(battle.p1.activeRequest.side.pokemon[0].teraType, undefined);
 		});
+
+		const conversionBattle = () => {
+			const common = require('../caches/pokemon-showdown/test/common');
+			return common.mod('polishedcrystal').createBattle(
+				{ formatid: 'gen9polishedcrystalou' },
+				[
+					[{ ...baseSet(), species: 'Arbok', moves: ['conversion', 'flamethrower', 'tackle'] }],
+					[{ ...baseSet() }],
+				]
+			);
+		};
+
+		it('prompts mid-move for Conversion and changes type to the chosen move', () => {
+			const battle = conversionBattle();
+			battle.makeChoices('move conversion', 'move 1');
+			assert.equal(battle.requestState, 'conversion');
+			assert(battle.log.some(line => line.startsWith('|move|p1a') && line.includes('|Conversion|')));
+
+			const request = battle.p1.activeRequest;
+			assert.equal(request.conversion.index, 0);
+			assert.deepEqual(
+				request.conversion.moves.map(move => [move.id, move.type]),
+				[['flamethrower', 'Fire'], ['tackle', 'Normal']]
+			);
+			assert.equal(battle.p2.activeRequest.wait, true);
+			assert.equal(battle.p1.requestState, 'conversion');
+			assert.equal(battle.p2.requestState, '');
+
+			battle.choose('p1', 'move 1');
+			assert.deepEqual(battle.p1.pokemon[0].types, ['Fire']);
+			assert(battle.log.some(line => line.startsWith('|-start|p1a') && line.includes('|typechange|Fire')));
+			assert.equal(battle.requestState, 'move');
+			assert.equal(battle.p1.activeRequest.conversion, undefined);
+		});
+
+		it('fails Conversion when Conversion is the user\'s only move', () => {
+			const common = require('../caches/pokemon-showdown/test/common');
+			const battle = common.mod('polishedcrystal').createBattle(
+				{ formatid: 'gen9polishedcrystalou' },
+				[
+					[{ ...baseSet(), species: 'Arbok', moves: ['conversion'] }],
+					[{ ...baseSet() }],
+				]
+			);
+			battle.makeChoices('move conversion', 'move 1');
+			assert.equal(battle.requestState, 'move');
+			assert(battle.log.some(line => line.startsWith('|-fail|p1a')));
+			assert(!battle.log.some(line => line.includes('typechange')));
+			assert.deepEqual(battle.p1.pokemon[0].types, ['Poison']);
+		});
+
+		it('auto-chooses the first other move for Conversion', () => {
+			const battle = conversionBattle();
+			battle.makeChoices('move conversion', 'move 1');
+			assert.equal(battle.requestState, 'conversion');
+			battle.makeChoices();
+			assert.deepEqual(battle.p1.pokemon[0].types, ['Fire']);
+		});
+
+		it('serializes and restores a pending Conversion request', () => {
+			const { State } = require('../caches/pokemon-showdown/dist/sim/state');
+			const battle = conversionBattle();
+			battle.makeChoices('move conversion', 'move 1');
+			assert.equal(battle.requestState, 'conversion');
+
+			const restored = State.deserializeBattle(JSON.stringify(battle.toJSON()));
+			assert.equal(restored.requestState, 'conversion');
+			assert.equal(restored.p1.requestState, 'conversion');
+			assert.equal(restored.p1.activeRequest.conversion.index, 0);
+			assert.deepEqual(
+				restored.p1.activeRequest.conversion.moves.map(move => [move.id, move.type]),
+				[['flamethrower', 'Fire'], ['tackle', 'Normal']]
+			);
+			restored.choose('p1', 'move 2');
+			assert.deepEqual(restored.p1.pokemon[0].types, ['Normal']);
+		});
 	});
 }

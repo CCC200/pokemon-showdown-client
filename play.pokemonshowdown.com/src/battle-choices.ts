@@ -88,6 +88,28 @@ export interface BattleTeamRequest {
 	chosenTeamSize?: number;
 	noCancel?: boolean;
 }
+export interface BattleConversionMove {
+	name: string;
+	id: ID;
+	/** Type the user will change into if this move is chosen */
+	type: Dex.TypeName;
+	pp?: number;
+	maxpp?: number;
+	disabled?: boolean;
+}
+export interface BattleConversionRequest {
+	requestType: 'conversion';
+	rqid: number;
+	side: BattleRequestSideInfo;
+	ally?: BattleRequestAllyInfo;
+	noCancel?: boolean;
+	conversion: {
+		/** Index in `side.pokemon` of the Pokémon that used Conversion */
+		index: number;
+		/** The user's other moves (Conversion itself is excluded) */
+		moves: BattleConversionMove[];
+	};
+}
 export interface BattleWaitRequest {
 	requestType: 'wait';
 	rqid: number;
@@ -95,7 +117,8 @@ export interface BattleWaitRequest {
 	ally: undefined;
 	noCancel?: boolean;
 }
-export type BattleRequest = BattleMoveRequest | BattleSwitchRequest | BattleTeamRequest | BattleWaitRequest;
+export type BattleRequest =
+	BattleMoveRequest | BattleSwitchRequest | BattleTeamRequest | BattleConversionRequest | BattleWaitRequest;
 
 interface BattleMoveChoice {
 	choiceType: 'move';
@@ -220,6 +243,8 @@ export class BattleChoiceBuilder {
 			return request.forceSwitch.length;
 		case 'team':
 			return request.chosenTeamSize || 1;
+		case 'conversion':
+			return 1;
 		case 'wait':
 			return 0;
 		}
@@ -387,7 +412,10 @@ export class BattleChoiceBuilder {
 
 	currentMoveList(
 		index = this.index(), current: { max?: boolean, z?: boolean } = this.current
-	): ({ name: string, id: ID, target: Dex.MoveTarget, disabled?: boolean } | null)[] | null {
+	): ({ name: string, id: ID, target?: Dex.MoveTarget, disabled?: boolean } | null)[] | null {
+		if (this.request.requestType === 'conversion') {
+			return this.request.conversion.moves;
+		}
 		const moveRequest = this.currentMoveRequest(index);
 		if (!moveRequest) return null;
 		if (current.max || (moveRequest.maxMoves && !moveRequest.canDynamax)) {
@@ -413,6 +441,43 @@ export class BattleChoiceBuilder {
 		}
 
 		if (choice.startsWith('move ')) {
+			if (request.requestType === 'conversion') {
+				choice = choice.slice(5).trim();
+				const conversionMoves = request.conversion.moves;
+				let move = 0;
+				if (/^[0-9]+$/.test(choice)) {
+					// Parse a one-based move index.
+					move = parseInt(choice, 10);
+				} else {
+					// Parse a move ID.
+					const moveid = toID(choice);
+					for (let i = 0; i < conversionMoves.length; i++) {
+						if (moveid === conversionMoves[i].id) {
+							move = i + 1;
+							break;
+						}
+					}
+				}
+				const moveData = conversionMoves[move - 1];
+				if (!moveData) {
+					throw new Error(`Move ${choice} is not available for Conversion`);
+				}
+				if (moveData.disabled) {
+					throw new Error(`Move "${moveData.name}" is disabled`);
+				}
+				return {
+					choiceType: 'move',
+					move,
+					targetLoc: 0,
+					mega: false,
+					megax: false,
+					megay: false,
+					ultra: false,
+					z: false,
+					max: false,
+					tera: false,
+				};
+			}
 			if (request.requestType !== 'move') {
 				throw new Error(`You must switch in a Pokémon, not move.`);
 			}
@@ -631,6 +696,8 @@ export class BattleChoiceBuilder {
 				request.requestType = 'team';
 			} else if (request.wait) {
 				request.requestType = 'wait';
+			} else if (request.conversion) {
+				request.requestType = 'conversion';
 			}
 		}
 
@@ -701,6 +768,13 @@ export class BattleChoiceBuilder {
 						move.id = toID(move.name);
 					}
 				}
+			}
+		}
+		if (request.conversion) {
+			for (const move of request.conversion.moves) {
+				if (move.move) move.name = move.move;
+				move.id = toID(move.name);
+				if (!move.type) move.type = battle.dex.moves.get(move.id).type;
 			}
 		}
 	}

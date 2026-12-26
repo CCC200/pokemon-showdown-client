@@ -462,6 +462,17 @@
 				this.updateTeamControls(type);
 				break;
 
+			case 'conversion':
+				if (!this.choice) {
+					this.choice = {
+						choices: [],
+						switchFlags: {},
+						switchOutFlags: {}
+					};
+				}
+				this.updateConversionControls();
+				break;
+
 			default:
 				this.updateWaitControls();
 				break;
@@ -808,6 +819,46 @@
 				);
 			}
 		},
+		updateConversionControls: function () {
+			var conversion = this.request && this.request.conversion;
+			if (!conversion) return;
+			var switchables = this.request.side ? this.battle.myPokemon : [];
+			var pos = conversion.index || 0;
+			var pokemon = switchables[pos];
+			var pokemonName = pokemon ? (pokemon.name || pokemon.ident.substr(4)) : '';
+
+			var requestTitle = 'Which move should <strong>' + BattleLog.escapeHTML(pokemonName) + '</strong> convert into? ';
+
+			var moveMenu = '';
+			var moves = conversion.moves || [];
+			for (var i = 0; i < moves.length; i++) {
+				var moveData = moves[i];
+				var name = moveData.name || moveData.id || '???';
+				var type = moveData.type || 'Unknown';
+				var pp = moveData.maxpp ? (moveData.pp + '/' + moveData.maxpp) : '&ndash;';
+				var tooltipArgs = 'move|' + name + '|' + pos;
+				if (moveData.disabled) {
+					moveMenu += '<button disabled class="movebutton has-tooltip" data-tooltip="' + BattleLog.escapeHTML(tooltipArgs) + '">';
+				} else {
+					moveMenu += '<button class="movebutton type-' + BattleLog.escapeHTML(type) + ' has-tooltip" name="chooseMove" value="' + (i + 1) + '" data-move="' + BattleLog.escapeHTML(name) + '" data-target="self" data-tooltip="' + BattleLog.escapeHTML(tooltipArgs) + '">';
+				}
+				moveMenu += BattleLog.escapeHTML(name) + '<br /><small class="type">' + BattleLog.escapeHTML(type) + '</small> <small class="pp">' + pp + '</small>&nbsp;</button> ';
+			}
+			moveMenu += '<div style="clear:left"></div>';
+
+			var moveControls = (
+				'<div class="movecontrols">' +
+				'<div class="moveselect"><button name="selectMove">Convert</button></div>' +
+				'<div class="movemenu">' + moveMenu + '</div>' +
+				'</div>'
+			);
+			this.$controls.html(
+				'<div class="controls">' +
+				'<div class="whatdo">' + requestTitle + this.getTimerHTML() + '</div>' +
+				moveControls +
+				'</div>'
+			);
+		},
 		displayParty: function (switchables, trapped) {
 			var party = '';
 			for (var i = 0; i < switchables.length; i++) {
@@ -1006,6 +1057,12 @@
 					var parts = this.choice.choices[i].split(' ');
 					switch (parts[0]) {
 					case 'move':
+						if (this.request.requestType === 'conversion') {
+							var conversionMove = this.request.conversion.moves[parseInt(parts[1], 10) - 1];
+							var conversionPokemon = myPokemon[this.request.conversion.index] || {};
+							buf += (conversionPokemon.speciesForme || 'Pokémon') + ' will convert into the ' + (conversionMove ? conversionMove.type : '???') + ' type.<br />';
+							break;
+						}
 						var move;
 						if (this.request.active[i].maxMoves && !this.request.active[i].canDynamax) { // it's a max move
 							move = this.request.active[i].maxMoves.maxMoves[parseInt(parts[1], 10) - 1].move;
@@ -1120,6 +1177,8 @@
 				request.requestType = 'switch';
 			} else if (request.teamPreview) {
 				request.requestType = 'team';
+			} else if (request.conversion) {
+				request.requestType = 'conversion';
 			} else if (request.wait) {
 				request.requestType = 'wait';
 			}
@@ -1146,6 +1205,9 @@
 				break;
 			case 'team':
 				this.notify("Team preview!", "Choose your team order in your battle" + oName, 'choice');
+				break;
+			case 'conversion':
+				this.notify("Your move!", "Move in your battle" + oName, 'choice');
 				break;
 			}
 		},
@@ -1473,7 +1535,11 @@
 					}
 				}
 
-				if (this.choice.choices.length >= (this.choice.count || this.battle.pokemonControlled || this.request.active.length)) {
+				if (act === 'conversion') {
+					if (this.choice.choices.length >= 1) {
+						this.sendDecision(this.choice.choices);
+					}
+				} else if (this.choice.choices.length >= (this.choice.count || this.battle.pokemonControlled || this.request.active.length)) {
 					this.sendDecision(this.choice.choices);
 				}
 
