@@ -181,5 +181,69 @@ if (skip) {
 			restored.choose('p1', 'move 2');
 			assert.deepEqual(restored.p1.pokemon[0].types, ['Normal']);
 		});
+
+		it('immediately copies Berserk Gene\'s Attack boost with Mirror Herb on switch-in', () => {
+			const common = require('../caches/pokemon-showdown/test/common');
+			const battle = common.mod('polishedcrystal').createBattle(
+				{ formatid: 'gen9polishedcrystalou' },
+				[
+					[{ ...baseSet(), species: 'Snorlax', item: 'Mirror Herb', ability: 'Immunity', moves: ['sleeptalk'] }],
+					[{ ...baseSet(), species: 'Tauros', item: 'Berserk Gene', ability: 'Anger Point', moves: ['sleeptalk'] }],
+				]
+			);
+			const snorlax = battle.p1.active[0];
+			const tauros = battle.p2.active[0];
+			assert.equal(tauros.boosts.atk, 2);
+			assert.equal(tauros.item, '');
+			assert(tauros.volatiles.confusion);
+			assert.equal(snorlax.boosts.atk, 2);
+			assert.equal(snorlax.item, '');
+
+			const berserkGeneIndex = battle.log.findIndex(
+				line => line.startsWith('|-boost|p2a') && line.includes('Berserk Gene')
+			);
+			const mirrorHerbIndex = battle.log.findIndex(
+				line => line.startsWith('|-enditem|p1a') && line.includes('Mirror Herb')
+			);
+			const firstTurnIndex = battle.log.indexOf('|turn|1');
+			assert(berserkGeneIndex > -1 && berserkGeneIndex < mirrorHerbIndex);
+			assert(mirrorHerbIndex < firstTurnIndex);
+			battle.destroy();
+		});
+
+		it('immediately copies a Berserk Gene boost when the opponent switches in mid-battle', () => {
+			const common = require('../caches/pokemon-showdown/test/common');
+			const battle = common.mod('polishedcrystal').createBattle(
+				{ formatid: 'gen9polishedcrystalou' },
+				[
+					[
+						{ ...baseSet(), species: 'Snorlax', item: 'Mirror Herb', ability: 'Immunity', moves: ['sleeptalk'] },
+						{ ...baseSet(), ability: 'Shed Skin' },
+					],
+					[
+						{ ...baseSet() },
+						{ ...baseSet(), species: 'Tauros', item: 'Berserk Gene', ability: 'Anger Point' },
+					],
+				]
+			);
+			const snorlax = battle.p1.active[0];
+			assert.equal(snorlax.boosts.atk, -1);
+			assert.equal(snorlax.item, 'mirrorherb');
+
+			battle.makeChoices('move sleeptalk', 'switch 2');
+			assert.equal(snorlax.boosts.atk, 1);
+			assert.equal(snorlax.item, '');
+			assert.equal(battle.p2.active[0].boosts.atk, 2);
+			assert.equal(battle.p2.active[0].item, '');
+
+			const switchIndex = battle.log.findIndex(line => line.startsWith('|switch|p2a: Tauros'));
+			const mirrorHerbIndex = battle.log.findIndex(
+				line => line.startsWith('|-enditem|p1a') && line.includes('Mirror Herb')
+			);
+			const moveIndex = battle.log.findIndex(line => line.startsWith('|move|p1a'));
+			assert(switchIndex > -1 && switchIndex < mirrorHerbIndex);
+			assert(mirrorHerbIndex < moveIndex);
+			battle.destroy();
+		});
 	});
 }
