@@ -8,7 +8,7 @@
 
 import preact from "../js/lib/preact";
 import { type Team, Config, PS } from "./client-main.ts";
-import { Dex, type ModdedDex, toID, type ID, PSUtils, TL } from "./battle-dex.ts";
+import { Dex, type ModdedDex, toID, type ID, PSUtils, TL, HIDDEN_POWER_DV_TYPE_NAMES } from "./battle-dex.ts";
 import { MiniEdit } from "./miniedit.ts";
 import { BattleLog } from "./battle-log.ts";
 import { Teams } from './battle-teams.ts';
@@ -473,6 +473,7 @@ export class TeamEditorState extends PSModel {
 			return hpTypes[4 * (atkDV % 4) + (defDV % 4)];
 		} else {
 			const ivs = set.ivs || this.defaultIVs(set);
+			if (this.dex.hiddenPowerDVs) return this.dex.hiddenPowerTypeFromDVs(ivs);
 			let hpTypeX = 0;
 			let i = 1;
 			// n.b. this is not our usual order (Spe and SpD are flipped)
@@ -487,7 +488,8 @@ export class TeamEditorState extends PSModel {
 	};
 	hpTypeMatters(set: Dex.PokemonSet): boolean {
 		if (this.gen < 2) return false;
-		if (this.gen > 7) return false;
+		// mods with DV-based Hidden Power still need a type to pick DVs for
+		if (this.gen > 7 && !this.dex.hiddenPowerDVs) return false;
 		for (const move of set.moves) {
 			const moveid = toID(move);
 			if (moveid.startsWith('hiddenpower')) return true;
@@ -539,6 +541,13 @@ export class TeamEditorState extends PSModel {
 			const hpDVs = hpType ? this.dex.types.get(hpType).HPdvs : null;
 			if (hpDVs) {
 				for (const stat in hpDVs) defaultIVs[stat as Dex.StatName] = hpDVs[stat as Dex.StatName]!;
+			}
+		} else if (this.dex.hiddenPowerDVs) {
+			// Hyper Training leaves the DV alone, so DVs at the cap work for any Hidden Power
+			// type; only stats we want low need a DV of the type's parity
+			if (hpType) {
+				if (minAtk) defaultIVs['atk'] = this.dex.hiddenPowerDVParity(hpType, 'atk') ?? 0;
+				if (minSpe) defaultIVs['spe'] = this.dex.hiddenPowerDVParity(hpType, 'spe') ?? 0;
 			}
 		} else {
 			const hpIVs = hpType ? this.dex.types.get(hpType).HPivs : null;
@@ -630,7 +639,28 @@ export class TeamEditorState extends PSModel {
 		if ((set.level || this.format.defaultLevel) >= 50 && this.format.defaultLevel === 50) return true;
 		return false;
 	}
+	/**
+	 * Lowest IV for a stat we want as low as possible. Under the DV model a Hidden Power type
+	 * can require an odd DV, where the lowest is 1 rather than 0.
+	 */
+	minHiddenPowerStat(hpType: Dex.TypeName, stat: Dex.StatName, minStat: number) {
+		if (!this.dex.hiddenPowerDVs) return minStat;
+		return this.dex.hiddenPowerDVParity(hpType, stat) ?? minStat;
+	}
+	/**
+	 * DVs for a Hidden Power type, keeping the set's own DVs wherever they already work (a DV
+	 * at the cap counts as either parity). Automatic spreads are left alone.
+	 */
+	fixHiddenPowerDVs(hpType: Dex.TypeName, set: Dex.PokemonSet) {
+		if (!set.ivs) return set.ivs;
+		return this.dex.hiddenPowerDVFix(hpType, set.ivs);
+	}
 	getHPIVs(hpType: Dex.TypeName | null) {
+		if (this.dex.hiddenPowerDVs) {
+			// leftover spreads: every DV at the cap already gives any type, so the only DVs
+			// that matter are the low Atk/Spe ones renderIVMenu() fills in
+			return hpType && this.dex.types.get(hpType).exists ? ['111111'] : null;
+		}
 		switch (hpType) {
 		case 'Dark':
 			return ['111111'];
@@ -2301,7 +2331,12 @@ class TeamEditorForm extends preact.Component<{
 			for (let i = 0; i < set.moves.length + 1; i++) {
 				if (!set.moves[i]) {
 					set.moves[i] = name;
-					if (name.startsWith('Hidden Power ')) set.hpType = name.slice(13);
+					if (name.startsWith('Hidden Power ')) {
+						set.hpType = name.slice(13);
+						if (editor.dex.hiddenPowerDVs) {
+							set.ivs = editor.fixHiddenPowerDVs(set.hpType as Dex.TypeName, set);
+						}
+					}
 					break;
 				}
 			}
@@ -2644,7 +2679,12 @@ class TeamEditorForm extends preact.Component<{
 				if (focus.typeIndex >= set.moves.length && !canonical) return true;
 				while (set.moves.length <= focus.typeIndex) set.moves.push('');
 				set.moves[focus.typeIndex] = canonical;
-				if (canonical.startsWith('Hidden Power ')) set.hpType = canonical.slice(13);
+				if (canonical.startsWith('Hidden Power ')) {
+					set.hpType = canonical.slice(13);
+					if (editor.dex.hiddenPowerDVs) {
+						set.ivs = editor.fixHiddenPowerDVs(set.hpType as Dex.TypeName, set);
+					}
+				}
 				target.value = canonical;
 				break;
 			}
@@ -3462,8 +3502,11 @@ class StatForm extends preact.Component<{
 		const { editor, set } = this.props;
 		if (editor.gen <= 2) return null;
 
-		const hpType = editor.getHPMove(set);
-		const hpIVdata = hpType && !editor.canHyperTrain(set) && editor.getHPIVs(hpType) || null;
+		// DV-based Hidden Power takes its type from the set, not just the move name
+		const hpType = editor.dex.hiddenPowerDVs && set.hpType ?
+			set.hpType as Dex.TypeName : editor.getHPMove(set);
+		const hpIVdata = hpType && (editor.dex.hiddenPowerDVs || !editor.canHyperTrain(set)) &&
+			editor.getHPIVs(hpType) || null;
 		const autoSpread = set.ivs && editor.defaultIVs(set, false);
 		const autoSpreadValue = autoSpread && Object.values(autoSpread).join('/');
 		if (editor.format.isChampions) return null;
@@ -3493,7 +3536,9 @@ class StatForm extends preact.Component<{
 		const minStat = Math.min(editor.gen >= 6 ? 0 : 2, maxIV);
 		const hpIVs = hpIVdata.map(ivs => ivs.split('').map(iv => parseInt(iv)));
 		const getHPSpread = (ivs: number[], minAtk: boolean, minSpe: boolean) => ivs.map((iv, i) => (
-			(minAtk && i === 1) || (minSpe && i === 5) ? minStat : editor.capHPIV(30 + iv, maxIV)
+			minAtk && i === 1 ? editor.minHiddenPowerStat(hpType!, 'atk', minStat) :
+			minSpe && i === 5 ? editor.minHiddenPowerStat(hpType!, 'spe', minStat) :
+			editor.capHPIV(30 + iv, maxIV)
 		)).join('/');
 
 		return <select name="ivspread" class="select" onChange={this.changeIVSpread}>
@@ -4147,9 +4192,12 @@ class DetailsForm extends preact.Component<{
 	};
 	changeHPType = (ev: Event) => {
 		const target = ev.currentTarget as HTMLInputElement;
-		const { set } = this.props;
+		const { editor, set } = this.props;
 		if (target.value) {
 			set.hpType = target.value;
+			if (editor.dex.hiddenPowerDVs) {
+				set.ivs = editor.fixHiddenPowerDVs(target.value as Dex.TypeName, set);
+			}
 		} else {
 			delete set.hpType;
 		}
@@ -4241,13 +4289,17 @@ class DetailsForm extends preact.Component<{
 						)}
 					</p>
 				)}
-				{((!editor.format.isLetsGo && editor.gen === 7) || editor.format.isNatDex || species.baseSpecies === 'Unown') && <p>
+				{((!editor.format.isLetsGo && editor.gen === 7) || editor.format.isNatDex ||
+					species.baseSpecies === 'Unown' || editor.dex.hiddenPowerDVs) && <p>
 					<label class="label">{TL.label(TL`Hidden Power Type`)}<select
 						name="hptype" class="select" onChange={this.changeHPType} value={editor.getHPType(set)}
 					>
-						{Dex.types.all().map(type => (
-							type.HPivs && <option value={type.name}>
-								{TL.type[type.name] || type.name}
+						{(editor.dex.hiddenPowerDVs ?
+							HIDDEN_POWER_DV_TYPE_NAMES :
+							Dex.types.all().filter(type => type.HPivs).map(type => type.name)
+						).map(name => (
+							<option value={name}>
+								{TL.type[name] || name}
 							</option>
 						))}
 					</select></label>

@@ -2535,7 +2535,31 @@
 							}
 						}
 					}
-					if (hpType && !this.canHyperTrain(set)) {
+					if (this.curTeam.dex.hiddenPowerDVs && set.hpType) {
+						// an explicitly picked HP type (Polished Crystal) wins over the move name
+						hpType = set.hpType.toLowerCase();
+					}
+					if (hpType && this.curTeam.dex.hiddenPowerDVs) {
+						// Polished Crystal: DVs at the cap count as either parity, so only the
+						// stats we want low need a specific DV
+						var dex = this.curTeam.dex;
+						var hpSpreads = [
+							['min Atk', dex.hiddenPowerDVSpread(hpType, true, false)],
+							['min Atk, min Spe', dex.hiddenPowerDVSpread(hpType, true, true)],
+							['max all', dex.hiddenPowerDVSpread(hpType, false, false)],
+							['min Spe', dex.hiddenPowerDVSpread(hpType, false, true)]
+						];
+						buf += '<div style="margin-left:-80px;text-align:right"><select name="ivspread" class="button">';
+						buf += '<option value="" selected>HP ' + hpType.charAt(0).toUpperCase() + hpType.slice(1) + ' IVs</option>';
+						for (var i = 0; i < hpSpreads.length; i++) {
+							var dv = hpSpreads[i][1];
+							var spread = [dv.hp, dv.atk, dv.def, dv.spa, dv.spd, dv.spe].join('/');
+							buf += '<optgroup label="' + hpSpreads[i][0] + '">';
+							buf += '<option value="' + spread + '">' + spread + '</option>';
+							buf += '</optgroup>';
+						}
+						buf += '</select></div>';
+					} else if (hpType && !this.canHyperTrain(set)) {
 						var hpIVs;
 						switch (hpType) {
 						case 'dark':
@@ -2820,7 +2844,7 @@
 		},
 		updateIVs: function () {
 			var set = this.curSet;
-			if (!set.moves || this.canHyperTrain(set)) return;
+			if (!set.moves || (this.canHyperTrain(set) && !this.curTeam.dex.hiddenPowerDVs)) return;
 			var hasHiddenPower = false;
 			for (var i = 0; i < set.moves.length; i++) {
 				if (toID(set.moves[i]).slice(0, 11) === 'hiddenpower') {
@@ -2844,6 +2868,10 @@
 					if (set.ivs.hp === 30) set.ivs.hp = 31;
 					this.$chart.find('input[name=iv-hp]').val(expectedHpDV);
 				}
+			} else if (this.curTeam.dex.hiddenPowerDVs) {
+				// Polished Crystal: the type comes from DV parity, and Hyper Training leaves
+				// the DV alone, so it still applies at level 50+
+				hpType = this.curTeam.dex.hiddenPowerTypeFromDVs(set.ivs || {});
 			} else {
 				var hpTypeX = 0;
 				var maxIV = this.getMaxIV();
@@ -3047,12 +3075,16 @@
 				buf += '</select></div></div>';
 			}
 
-			if (!isLetsGo && (this.curTeam.gen === 7 || isNatDex || (isBDSP && species.baseSpecies === 'Unown'))) {
+			if (!isLetsGo && (this.curTeam.gen === 7 || isNatDex || (isBDSP && species.baseSpecies === 'Unown') ||
+				this.curTeam.dex.hiddenPowerDVs)) {
 				buf += '<div class="formrow"><label class="formlabel" title="Hidden Power Type">Hidden Power:</label><div><select name="hptype" class="button">';
 				buf += '<option value=""' + (!set.hpType ? ' selected="selected"' : '') + '>(automatic type)</option>'; // unset
 				var types = Dex.types.all();
 				for (var i = 0; i < types.length; i++) {
-					if (types[i].HPivs) {
+					// DV-based Hidden Power (Polished Crystal) can be any type except Normal
+					var isHPType = this.curTeam.dex.hiddenPowerDVs ?
+						(types[i].HPivs && types[i].name !== 'Normal' && types[i].name !== 'Stellar') : types[i].HPivs;
+					if (isHPType) {
 						buf += '<option value="' + types[i].name + '"' + (set.hpType === types[i].name ? ' selected="selected"' : '') + '>' + types[i].name + '</option>';
 					}
 				}
@@ -3142,6 +3174,15 @@
 			var hpType = this.$chart.find('select[name=hptype]').val();
 			if (Dex.types.isName(hpType)) {
 				set.hpType = hpType;
+				if (this.curTeam.dex.hiddenPowerDVs && set.ivs) {
+					var fixedIVs = this.curTeam.dex.hiddenPowerDVFix(hpType, set.ivs);
+					for (var ivStat in fixedIVs) {
+						if (fixedIVs[ivStat] !== set.ivs[ivStat]) {
+							this.$chart.find('input[name=iv-' + ivStat + ']').val(fixedIVs[ivStat]);
+						}
+					}
+					set.ivs = fixedIVs;
+				}
 			} else {
 				delete set.hpType;
 			}
@@ -3573,7 +3614,10 @@
 			var minSpe;
 			if (resetSpeed) minSpe = false;
 			if (moveName.substr(0, 13) === 'Hidden Power ') {
-				if (!this.canHyperTrain(set)) {
+				if (this.curTeam.dex.hiddenPowerDVs) {
+					// Polished Crystal: maxed DVs are Hyper Trained and work for any type
+					set.ivs = this.curTeam.dex.hiddenPowerDVSpread(moveName.substr(13));
+				} else if (!this.canHyperTrain(set)) {
 					var hpType = moveName.substr(13);
 
 					set.ivs = { hp: maxIV, atk: maxIV, def: maxIV, spa: maxIV, spd: maxIV, spe: maxIV };

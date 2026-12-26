@@ -177,3 +177,56 @@ describe('Polished Crystal mod data', () => {
 		assert.equal(gen2.graphicsGen, 2);
 	});
 });
+
+describe('Polished Crystal Hidden Power', () => {
+	const dex = Dex.mod('polishedcrystal');
+	const maxDVs = { hp: 15, atk: 15, def: 15, spa: 15, spd: 15, spe: 15 };
+
+	it('exposes the DV Hidden Power setting', () => {
+		assert.equal(dex.hiddenPowerDVs, true);
+		assert.equal(Dex.hiddenPowerDVs, false);
+		assert.equal(Dex.mod('gen9').hiddenPowerDVs, false);
+		assert.equal(window.BattleTeambuilderTable.polishedcrystal.teambuilderConfig.hiddenPowerDVs, true);
+	});
+
+	it('derives the type from DV parity', () => {
+		// b = %00fedcba (SpD, SpA, Spe, Def, Atk, HP); all six odd is Fairy
+		assert.equal(dex.hiddenPowerTypeFromDVs(maxDVs), 'Fairy');
+		assert.equal(dex.hiddenPowerTypeFromDVs({ ...maxDVs, hp: 0 }), 'Dark');
+		assert.equal(dex.hiddenPowerTypeFromDVs({ ...maxDVs, atk: 0 }), 'Dark');
+		assert.equal(dex.hiddenPowerTypeFromDVs({ ...maxDVs, def: 0 }), 'Dragon');
+		assert.equal(dex.hiddenPowerTypeFromDVs({ ...maxDVs, spe: 0 }), 'Ice');
+		assert.equal(dex.hiddenPowerTypeFromDVs({ ...maxDVs, spa: 0 }), 'Electric');
+		assert.equal(dex.hiddenPowerTypeFromDVs({ ...maxDVs, spd: 0 }), 'Steel');
+		assert.equal(dex.hiddenPowerTypeFromDVs({ ...maxDVs, atk: 0, spe: 0 }), 'Ice');
+		assert.equal(dex.hiddenPowerTypeFromDVs({ hp: 0, atk: 0, def: 0, spa: 0, spd: 0, spe: 0 }), 'Fighting');
+	});
+
+	it('treats a DV at the cap as either parity', () => {
+		// maxed DVs can be Hyper Trained from any DV, which never changes the type
+		for (const hpType of ['Fairy', 'Dark', 'Ice', 'Grass', 'Fighting']) {
+			assert.ok(dex.hiddenPowerIVsMatch(hpType, maxDVs), hpType);
+		}
+		assert.equal(dex.hiddenPowerIVsMatch('Grass', { ...maxDVs, spe: 0 }), false);
+		assert.equal(dex.hiddenPowerIVsMatch('Ice', { ...maxDVs, spe: 0 }), true);
+		assert.equal(dex.hiddenPowerIVsMatch('Fairy', { ...maxDVs, atk: 0 }), false);
+		assert.equal(dex.hiddenPowerIVsMatch('Ice', { ...maxDVs, atk: 0 }), true);
+		assert.equal(dex.hiddenPowerIVsMatch('Dark', { ...maxDVs, hp: 13, atk: 13 }), false);
+		assert.equal(dex.hiddenPowerIVsMatch('Dark', { ...maxDVs, hp: 13 }), true);
+	});
+
+	it('moves only the DVs a Hidden Power type needs', () => {
+		assert.deepEqual(dex.hiddenPowerDVFix('Grass', maxDVs), maxDVs);
+		assert.deepEqual(dex.hiddenPowerDVFix('Grass', { ...maxDVs, spe: 0 }), { ...maxDVs, spe: 1 });
+		assert.deepEqual(dex.hiddenPowerDVFix('Ice', { ...maxDVs, spe: 1 }), { ...maxDVs, spe: 0 });
+		assert.deepEqual(dex.hiddenPowerDVFix('Fairy', { ...maxDVs, atk: 0 }), { ...maxDVs, atk: 1 });
+		assert.deepEqual(dex.hiddenPowerDVFix('Dark', { ...maxDVs, hp: 13, atk: 13 }), { ...maxDVs, hp: 12, atk: 13 });
+	});
+
+	it('picks low DVs that still give the type', () => {
+		assert.deepEqual(dex.hiddenPowerDVSpread('Ice'), maxDVs);
+		assert.deepEqual(dex.hiddenPowerDVSpread('Ice', true, true), { ...maxDVs, atk: 0, spe: 0 });
+		assert.deepEqual(dex.hiddenPowerDVSpread('Grass', true, true), { ...maxDVs, atk: 0, spe: 1 });
+		assert.deepEqual(dex.hiddenPowerDVSpread('Fairy', true, true), { ...maxDVs, atk: 1, spe: 1 });
+	});
+});

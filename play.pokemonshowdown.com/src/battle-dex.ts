@@ -346,6 +346,109 @@ export interface TeambuilderSpriteData {
 
 type AllowedIds = { [id: string]: true };
 
+/**
+ * Hidden Power's type order under the DV model (see `ModdedDex#hiddenPowerTypeFromDVs`):
+ * the hack's type constants 1-16, plus Fairy for all six DVs odd.
+ */
+const HIDDEN_POWER_DV_TYPES = [
+	'Fighting', 'Flying', 'Poison', 'Ground', 'Rock', 'Bug', 'Ghost', 'Steel',
+	'Fire', 'Water', 'Grass', 'Electric', 'Psychic', 'Ice', 'Dragon', 'Dark',
+] as const;
+
+const HIDDEN_POWER_DV_TYPE_IDS: { [id: string]: number } = {};
+for (let i = 0; i < HIDDEN_POWER_DV_TYPES.length; i++) {
+	HIDDEN_POWER_DV_TYPE_IDS[toID(HIDDEN_POWER_DV_TYPES[i])] = i;
+}
+
+// b = %00fedcba (SpD, SpA, Spe, Def, Atk, HP)
+const HIDDEN_POWER_DV_STATS = ['hp', 'atk', 'def', 'spe', 'spa', 'spd'] as const;
+
+/** Every type Hidden Power can be under the DV model, in the hack's type order plus Fairy. */
+export const HIDDEN_POWER_DV_TYPE_NAMES: readonly Dex.TypeName[] = [...HIDDEN_POWER_DV_TYPES, 'Fairy'];
+
+/** Hidden Power type from DVs (engine/battle/hidden_power.asm::GetHiddenPowerType) */
+function dvHiddenPowerType(
+	ivs: { [stat in Dex.StatName]?: number }, maxIV: number
+): Dex.TypeName {
+	let b = 0;
+	for (let i = 0; i < HIDDEN_POWER_DV_STATS.length; i++) {
+		b |= ((ivs[HIDDEN_POWER_DV_STATS[i]] ?? maxIV) & 1) << i;
+	}
+	return (b === 63 ? 'Fairy' : HIDDEN_POWER_DV_TYPES[b >> 2]) as Dex.TypeName;
+}
+
+/** Parity a DV needs for a Hidden Power type, or null if either parity works. */
+function dvHiddenPowerParity(hpType: Dex.TypeName, stat: Dex.StatName): 0 | 1 | null {
+	const id = toID(hpType);
+	if (id === 'fairy') return 1;
+	const index = HIDDEN_POWER_DV_TYPE_IDS[id];
+	if (index === undefined) return null;
+	switch (stat) {
+	case 'def': return (index & 1) as 0 | 1;
+	case 'spe': return ((index >> 1) & 1) as 0 | 1;
+	case 'spa': return ((index >> 2) & 1) as 0 | 1;
+	case 'spd': return ((index >> 3) & 1) as 0 | 1;
+	}
+	return null;
+}
+
+/**
+ * Whether these DVs can have this Hidden Power type. A DV at the cap is free: it may have been
+ * Hyper Trained from any DV, which never changes the Hidden Power type.
+ */
+function dvHiddenPowerMatch(
+	hpType: Dex.TypeName, ivs: { [stat in Dex.StatName]?: number }, maxIV: number
+): boolean {
+	const dv = (stat: Dex.StatName) => ivs[stat] ?? maxIV;
+	const canBe = (stat: Dex.StatName, parity: number) => dv(stat) >= maxIV || (dv(stat) & 1) === parity;
+	const id = toID(hpType);
+	if (id === 'fairy') return HIDDEN_POWER_DV_STATS.every(stat => canBe(stat, 1));
+	const index = HIDDEN_POWER_DV_TYPE_IDS[id];
+	if (index === undefined) return true;
+	if (!canBe('def', index & 1) || !canBe('spe', (index >> 1) & 1) ||
+		!canBe('spa', (index >> 2) & 1) || !canBe('spd', (index >> 3) & 1)) {
+		return false;
+	}
+	// all six DVs odd would be Fairy instead, so Dark needs an even HP or Atk DV
+	if (index === 15) return canBe('hp', 0) || canBe('atk', 0);
+	return true;
+}
+
+/**
+ * DVs for a Hidden Power type, keeping the given DVs wherever they already work: a DV at the
+ * cap counts as either parity, so only lower DVs ever move, and only by one.
+ */
+function dvHiddenPowerFix(hpType: Dex.TypeName, ivs: Dex.StatsTable, maxIV: number): Dex.StatsTable {
+	const fixed = { ...ivs };
+	for (const stat of HIDDEN_POWER_DV_STATS) {
+		const parity = dvHiddenPowerParity(hpType, stat);
+		if (parity === null) continue;
+		if (fixed[stat] >= maxIV || (fixed[stat] & 1) === parity) continue;
+		fixed[stat] = parity ? fixed[stat] + 1 : fixed[stat] - 1;
+	}
+	// HP Dark needs an even HP or Atk DV, so an odd HP/Atk DV has to give way
+	if (!dvHiddenPowerMatch(hpType, fixed, maxIV)) {
+		for (const stat of ['hp', 'atk'] as const) {
+			if (fixed[stat] < maxIV && (fixed[stat] & 1)) {
+				fixed[stat] -= 1;
+				break;
+			}
+		}
+	}
+	return fixed;
+}
+
+/** DVs for a Hidden Power type: stats stay at the cap unless asked to be as low as possible. */
+function dvHiddenPowerSpread(
+	hpType: Dex.TypeName | null, maxIV: number, minAtk: boolean, minSpe: boolean
+): Dex.StatsTable {
+	const spread = { hp: maxIV, atk: maxIV, def: maxIV, spa: maxIV, spd: maxIV, spe: maxIV };
+	if (!hpType) return spread;
+	if (minAtk) spread.atk = dvHiddenPowerParity(hpType, 'atk') ?? 0;
+	if (minSpe) spread.spe = dvHiddenPowerParity(hpType, 'spe') ?? 0;
+	return spread;
+}
+
 export const Dex = new class implements ModdedDex {
 	readonly Ability = Ability;
 	readonly Item = Item;
@@ -357,12 +460,28 @@ export const Dex = new class implements ModdedDex {
 	readonly graphicsGen = 9;
 	readonly disableTeraTypes = false;
 	readonly maxIV = 31;
+	readonly hiddenPowerDVs = false;
 	readonly modid = 'gen9' as ID;
 	readonly sprites: ModSpriteManifest | null = null;
 	readonly allowedSpecies: AllowedIds | null = null;
 	readonly allowedItems: AllowedIds | null = null;
 	readonly allowedMoves: AllowedIds | null = null;
 	readonly cache = null!;
+
+	// Hidden Power DV helpers: these are only used by mods with teambuilderConfig.hiddenPowerDVs
+	hiddenPowerTypeFromDVs(ivs: { [stat in Dex.StatName]?: number }) {
+		return dvHiddenPowerType(ivs, this.maxIV);
+	}
+	hiddenPowerDVParity(hpType: Dex.TypeName, stat: Dex.StatName) { return dvHiddenPowerParity(hpType, stat); }
+	hiddenPowerIVsMatch(hpType: Dex.TypeName, ivs: { [stat in Dex.StatName]?: number }) {
+		return dvHiddenPowerMatch(hpType, ivs, this.maxIV);
+	}
+	hiddenPowerDVFix(hpType: Dex.TypeName, ivs: Dex.StatsTable) {
+		return dvHiddenPowerFix(hpType, ivs, this.maxIV);
+	}
+	hiddenPowerDVSpread(hpType: Dex.TypeName | null, minAtk = false, minSpe = false) {
+		return dvHiddenPowerSpread(hpType, this.maxIV, minAtk, minSpe);
+	}
 
 	readonly REGULAR = 0;
 	readonly WEAK = 1;
@@ -1301,6 +1420,8 @@ export class ModdedDex {
 	readonly graphicsGen: number;
 	readonly disableTeraTypes: boolean;
 	readonly maxIV: number;
+	/** Hidden Power comes from DVs, and a maxed DV counts as either parity (see #hiddenPowerTypeFromDVs) */
+	readonly hiddenPowerDVs: boolean;
 	readonly modid: ID;
 	readonly sprites: ModSpriteManifest | null = null;
 	readonly allowedSpecies: AllowedIds | null = null;
@@ -1325,10 +1446,36 @@ export class ModdedDex {
 		this.disableTeraTypes = !!table?.teambuilderConfig?.disableTeraTypes;
 		const maxIV = table?.teambuilderConfig?.maxIV;
 		this.maxIV = typeof maxIV === 'number' ? Math.max(0, Math.min(31, Math.trunc(maxIV))) : 31;
+		this.hiddenPowerDVs = !!table?.teambuilderConfig?.hiddenPowerDVs;
 		this.sprites = table?.sprites ?? null;
 		this.allowedSpecies = toAllowedIds(table?.allowedSpecies);
 		this.allowedItems = toAllowedIds(table?.allowedItems);
 		this.allowedMoves = toAllowedIds(table?.allowedMoves);
+	}
+	/**
+	 * Hidden Power type from DVs, for mods with `teambuilderConfig.hiddenPowerDVs`
+	 * (engine/battle/hidden_power.asm::GetHiddenPowerType): the low bit of each DV packed as
+	 * b = %00fedcba (SpD, SpA, Spe, Def, Atk, HP), so Def/Spe/SpA/SpD pick the type and all
+	 * six odd is Fairy.
+	 */
+	hiddenPowerTypeFromDVs(ivs: { [stat in Dex.StatName]?: number }): Dex.TypeName {
+		return dvHiddenPowerType(ivs, this.maxIV);
+	}
+	/** Parity a DV needs for this Hidden Power type, or null if either parity works. */
+	hiddenPowerDVParity(hpType: Dex.TypeName, stat: Dex.StatName): 0 | 1 | null {
+		return dvHiddenPowerParity(hpType, stat);
+	}
+	/** Whether these DVs can have this Hidden Power type (a DV at the cap counts as either parity). */
+	hiddenPowerIVsMatch(hpType: Dex.TypeName, ivs: { [stat in Dex.StatName]?: number }): boolean {
+		return dvHiddenPowerMatch(hpType, ivs, this.maxIV);
+	}
+	/** DVs for a Hidden Power type, keeping the given DVs wherever they already work. */
+	hiddenPowerDVFix(hpType: Dex.TypeName, ivs: Dex.StatsTable): Dex.StatsTable {
+		return dvHiddenPowerFix(hpType, ivs, this.maxIV);
+	}
+	/** DVs for a Hidden Power type: stats stay at the cap unless asked to be as low as possible. */
+	hiddenPowerDVSpread(hpType: Dex.TypeName | null, minAtk = false, minSpe = false): Dex.StatsTable {
+		return dvHiddenPowerSpread(hpType, this.maxIV, minAtk, minSpe);
 	}
 	text: ClientDexText = {
 		getLanguage: () => Dex.text.getLanguage(),
